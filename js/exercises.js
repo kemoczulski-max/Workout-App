@@ -24,7 +24,7 @@ export const EQUIPMENT = {
   cable_row: 'Seated Cable Row', chest_supported_row: 'Chest-Supported Row Machine',
   preacher: 'Preacher Bench', calf_machine: 'Calf Raise Machine', back_extension: '45° Back Extension',
   hip_adductor: 'Hip Adductor Machine', hip_abductor: 'Hip Abductor Machine', assisted_pullup: 'Assisted Pull-up Machine',
-  band: 'Resistance Bands', iso_lateral: 'Iso-Lateral Plate-Loaded Machines (Hammer Strength)',
+  band: 'Resistance Bands', ab_machine: 'Ab Crunch Machine', iso_lateral: 'Iso-Lateral Plate-Loaded Machines (Hammer Strength)',
 };
 
 export const PATTERNS = {
@@ -165,6 +165,8 @@ export const EXERCISES = [
   X('ab_crunch', 'Crunch', 'abs_flexion', { abs: 1 }, ['bodyweight'], 2, 3, false, 0),
   X('ab_wheel', 'Ab Wheel Rollout', 'abs_anti', { abs: 1, lats: 0.25 }, ['bodyweight'], 5, 4, false, 0),
   X('pallof_press', 'Pallof Press', 'abs_anti', { abs: 1 }, ['cable'], 2, 5, false, 2.5),
+  X('ab_machine_crunch', 'Ab Crunch Machine', 'abs_flexion', { abs: 1 }, ['ab_machine'], 4, 5, false, 5),
+  X('captain_knee_raise', "Captain's Chair Knee Raise", 'abs_flexion', { abs: 1 }, ['dip_station'], 3, 4, false, 0),
 
   // ---- Iso-lateral plate-loaded machines (Hammer Strength style): each arm/leg moves its own lever.
   X('iso_bench', 'Iso-Lateral Chest Press', 'horizontal_press', { chest: 1, triceps: 0.5, front_delts: 0.5 }, ['iso_lateral'], 4, 5, true, 10),

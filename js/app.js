@@ -1850,7 +1850,7 @@ function addNewEquipment() {
   const done = state.settings.equipAdded || [];
   const gym = state.profiles.gym;
   let changed = false;
-  for (const id of ['iso_lateral']) {
+  for (const id of ['iso_lateral', 'ab_machine']) {
     if (done.includes(id)) continue;
     if (gym && !gym.equip.includes(id)) gym.equip.push(id);
     done.push(id); changed = true;
