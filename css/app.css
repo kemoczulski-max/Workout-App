@@ -279,9 +279,10 @@ textarea.full { resize: vertical; font-size: 14px; }
 /* ---------- set techniques ---------- */
 .set-n.tap { width: 34px; height: 44px; border-radius: 11px; border: 1px dashed var(--line); background: transparent; font-weight: 700; color: var(--ink-2); }
 .set-n.tap.has-t { border-style: solid; border-color: rgba(198, 240, 90, 0.5); color: var(--accent); }
-.set-row.sub-row { margin-left: 10px; }
 .set-row.sub-row input { height: 38px; font-size: 16px; }
-.set-n.sub { font-size: 10px; line-height: 1.1; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .02em; text-align: center; }
+.set-row.sub-row input::placeholder { font-size: 13px; font-weight: 500; }
+.set-n.sub { width: 34px; height: 38px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; overflow: hidden; white-space: nowrap; background: rgba(198, 240, 90, 0.08); border-radius: 11px; font-size: 9px; line-height: 1; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: 0; }
+.set-n.sub i { font-style: normal; font-size: 13px; line-height: 1; }
 .set-tech { font-size: 12px; margin: -2px 0 8px 42px; }
 .set-hint { margin: 2px 0 0; }
 .tech-pick button.on { background: var(--accent-dim); border-radius: 10px; }

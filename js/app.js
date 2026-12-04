@@ -556,18 +556,18 @@ function viewActive() {
         <div class="set-row head"><span>Set</span><span>${unit()}</span><span>${esc(u[0].toUpperCase() + u.slice(1))}</span><span></span></div>
         ${s.log.map((x, j) => {
           const T = E.techOf(x.sub || x.t);
-          const label = x.sub ? `<span class="set-n sub" title="${esc(T?.label || '')}">${esc(T?.short || x.sub)}</span>`
+          const label = x.sub ? `<span class="set-n sub" title="${esc(T?.label || '')}" aria-label="${esc(T?.label || '')}"><i>↳</i>${esc(T?.tag || x.sub)}</span>`
             : x.warm ? `<button class="set-n tap warm" data-act="set-tech" data-i="${i}" data-j="${j}" aria-label="Warm-up set options">W</button>`
             : `<button class="set-n tap ${x.t ? 'has-t' : ''}" data-act="set-tech" data-i="${i}" data-j="${j}" aria-label="Set ${n + 1} options">${++n}</button>`;
           const wIdx = x.warm ? s.log.slice(0, j).filter(y => y.warm).length : -1;
-          const rph = x.sub ? (T?.reps ?? '') : x.warm ? (wu[wIdx]?.r ?? '') : (s.suggest?.reps ?? '');
+          const rph = x.sub ? (T?.reps ?? T?.hint ?? '') : x.warm ? (wu[wIdx]?.r ?? '') : (s.suggest?.reps ?? '');
           return `
         <div class="set-row ${x.done ? 'is-done' : ''} ${x.sub ? 'sub-row' : ''} ${x.warm ? 'warm-row' : ''}">
           ${label}
           <input inputmode="decimal" data-field="w" data-i="${i}" data-j="${j}" value="${x.w ?? ''}" placeholder="${x.sub ? '' : x.warm ? (wu[wIdx]?.w ?? '') : s.suggest?.weight ?? '—'}">
           <input inputmode="numeric" data-field="r" data-i="${i}" data-j="${j}" value="${x.r ?? ''}" placeholder="${rph}">
           <button class="check ${x.done ? 'on' : ''}" data-act="done" data-i="${i}" data-j="${j}" aria-label="Complete set">✓</button>
-        </div>${!x.sub && T ? `<div class="set-tech"><span class="chip grp">${esc(T.short)}</span> <span class="muted">${esc(x.t === 'drop' ? `Strip ~${x.pct || T.pct}% and go again, no rest` : T.desc)}</span></div>` : ''}`;
+        </div>${!x.sub && T ? `<div class="set-tech"><span class="chip grp">${esc(T.short)}</span> <span class="muted">${esc(x.t === 'drop' ? `Strip ~${x.pct || T.pct}% and go again, no rest.` : T.desc)}${T.sub && !s.log[j + 1]?.sub ? ' <b>Check this set off and a row opens below to log it.</b>' : ''}</span></div>` : ''}`;
         }).join('')}
       </div>
       <p class="muted small set-hint">Tap a set number to make it a warm-up or add a drop set, myo-reps, rest-pause and more.</p>
@@ -1527,7 +1527,15 @@ const actions = {
       else if (rest > 0) startTimer(rest);
       else if (next?.sub) toast(next.sub === 'drop' ? 'Drop the weight and go. No rest.' : `${E.techOf(next.sub).short}: keep going, no rest.`);
       else if (s.group || x.t === 'superset') toast('No rest: straight to the next exercise.');
-    } else x.done = false;
+    } else {
+      x.done = false;
+      // Unchecking a working set drops its extra rows if none of them were logged yet.
+      if (!x.sub) {
+        let k = j + 1; while (s.log[k]?.sub) k++;
+        const extra = s.log.slice(j + 1, k);
+        if (extra.length && extra.every(r => !r.done)) s.log.splice(j + 1, extra.length);
+      }
+    }
     save({ sync: false }); render();
   },
   'set-tech': el => openSheet({ type: 'set-tech', i: +el.dataset.i, j: +el.dataset.j }),
