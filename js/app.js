@@ -789,7 +789,7 @@ function viewSettings() {
     'Free weights': ['barbell', 'rack', 'dumbbell', 'ez_bar', 'bench', 'incline_bench', 'preacher', 'band'],
     'Bodyweight stations': ['pullup_bar', 'dip_station', 'assisted_pullup', 'back_extension'],
     'Cables': ['cable', 'lat_pulldown', 'cable_row'],
-    'Machines': ['smith', 'leg_press', 'hack_squat', 'pendulum', 'leg_ext', 'seated_leg_curl', 'lying_leg_curl', 'pec_deck', 'chest_press_machine', 'shoulder_press_machine', 'lateral_raise_machine', 'chest_supported_row', 'calf_machine', 'hip_adductor', 'hip_abductor'],
+    'Machines': ['smith', 'leg_press', 'hack_squat', 'pendulum', 'leg_ext', 'seated_leg_curl', 'lying_leg_curl', 'pec_deck', 'chest_press_machine', 'shoulder_press_machine', 'lateral_raise_machine', 'chest_supported_row', 'calf_machine', 'seated_calf_machine', 'hip_adductor', 'hip_abductor'],
   };
   const st = syncStatus;
   return `
@@ -1858,7 +1858,7 @@ function addNewEquipment() {
   const done = state.settings.equipAdded || [];
   const gym = state.profiles.gym;
   let changed = false;
-  for (const id of ['iso_lateral', 'ab_machine']) {
+  for (const id of ['iso_lateral', 'ab_machine', 'seated_calf_machine']) {
     if (done.includes(id)) continue;
     if (gym && !gym.equip.includes(id)) gym.equip.push(id);
     done.push(id); changed = true;

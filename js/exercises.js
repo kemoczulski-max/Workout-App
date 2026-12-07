@@ -22,7 +22,7 @@ export const EQUIPMENT = {
   chest_press_machine: 'Chest Press Machine', shoulder_press_machine: 'Shoulder Press Machine',
   lateral_raise_machine: 'Lateral Raise Machine', lat_pulldown: 'Lat Pulldown',
   cable_row: 'Seated Cable Row', chest_supported_row: 'Chest-Supported Row Machine',
-  preacher: 'Preacher Bench', calf_machine: 'Calf Raise Machine', back_extension: '45° Back Extension',
+  preacher: 'Preacher Bench', calf_machine: 'Calf Raise Machine', seated_calf_machine: 'Seated Calf Raise Machine', back_extension: '45° Back Extension',
   hip_adductor: 'Hip Adductor Machine', hip_abductor: 'Hip Abductor Machine', assisted_pullup: 'Assisted Pull-up Machine',
   band: 'Resistance Bands', ab_machine: 'Ab Crunch Machine', iso_lateral: 'Iso-Lateral Plate-Loaded Machines (Hammer Strength)',
 };
@@ -154,6 +154,7 @@ export const EXERCISES = [
   X('abductor_machine', 'Hip Abduction Machine', 'abduction', { glutes: 1 }, ['hip_abductor'], 3, 5, false, 10),
   // ---- Calves
   X('standing_calf', 'Standing Calf Raise', 'calf', { calves: 1 }, ['calf_machine'], 5, 5, false, 10),
+  X('seated_calf', 'Seated Calf Raise', 'calf', { calves: 1 }, ['seated_calf_machine'], 4, 5, false, 10),
   X('leg_press_calf', 'Leg Press Calf Raise', 'calf', { calves: 1 }, ['leg_press'], 5, 5, false, 20),
   X('smith_calf', 'Smith Machine Calf Raise', 'calf', { calves: 1 }, ['smith'], 5, 4, false, 10),
   X('db_calf', 'Single-Leg Dumbbell Calf Raise', 'calf', { calves: 1 }, ['dumbbell'], 5, 4, false, 5),
