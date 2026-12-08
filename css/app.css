@@ -69,6 +69,11 @@ select.pill { appearance: none; -webkit-appearance: none; padding-right: 22px; b
   margin-bottom: 12px;
 }
 .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.tt-strip { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.tt { background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tt b { font-size: 15px; line-height: 1.25; }
+.tt-done { border-color: rgba(87, 199, 133, 0.4); }
+.tt-done b { color: var(--good); }
 .banner { background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; font-size: 14px; color: var(--ink-2); }
 .banner.ok { border-color: rgba(87, 199, 133, 0.4); color: var(--good); }
 .banner.warn { border-color: rgba(239, 106, 91, 0.45); color: var(--bad); }

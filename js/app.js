@@ -463,6 +463,18 @@ function persistFor(where) {
 }
 function usedIds(where) { return new Set((getSlots(where) || []).map(s => s.ex)); }
 
+// Names for the Today / Tomorrow strip. Tomorrow assumes today's workout gets done.
+function todayTomorrow(p, rot, doneToday) {
+  const tmrw = new Date(); tmrw.setDate(tmrw.getDate() + 1);
+  const weekdayRest = d => !hasRestDays(p) && state.settings.restDays.includes(d.getDay());
+  let today, nextI;
+  if (doneToday.length) { today = doneToday.map(x => x.name).join(', '); nextI = rot; }
+  else if (state.restOn === todayISO() || weekdayRest(new Date())) { today = 'Rest day'; nextI = rot; }
+  else { today = p.days[rot].name; nextI = nextIdx(p, rot); }
+  const tomorrow = weekdayRest(tmrw) ? 'Rest day' : p.days[nextI].name;
+  return { today, tomorrow, done: doneToday.length > 0 };
+}
+
 // ================= views =================
 function viewToday() {
   if (state.active) return viewActive();
@@ -476,8 +488,10 @@ function viewToday() {
   // Programs with rest days in their rotation ignore the weekday rest-day setting.
   const programRest = E.isRestDay(day) && ui.previewDay == null;
   const weekdayRest = !hasRestDays(p) && state.settings.restDays.includes(new Date().getDay()) && ui.previewDay == null;
-  const isRest = programRest || weekdayRest;
   const doneToday = state.sessions.filter(s => s.date === todayISO());
+  // "Rest today" moves today to a rest day; the rotation stays put, so every workout shifts back a day.
+  const manualRest = state.restOn === todayISO() && ui.previewDay == null && !doneToday.length && !E.isRestDay(day);
+  const isRest = programRest || weekdayRest || manualRest;
   // Next training day after a rest day, for the "train anyway" button.
   let nextTrain = day;
   if (E.isRestDay(day)) { let k = dayIdx; for (let g = 0; g < p.days.length && E.isRestDay(p.days[k]); g++) k = nextIdx(p, k); nextTrain = p.days[k]; }
@@ -488,10 +502,11 @@ function viewToday() {
   const r = E.isRestDay(day) ? null : E.rateSession(ui.preview.slots, L, focusMuscles(day));
   const subs = r ? ui.preview.slots.filter(s => s.subbedFrom).length : 0;
   const pos = hasRestDays(p) || p.cycles?.length ? `Day ${dayIdx + 1} of ${p.days.length}` : '';
+  const tt = todayTomorrow(p, rot, doneToday);
 
   return `
   <header class="page-head">
-    <div class="eyebrow">${new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</div>
+    <div class="eyebrow">${doneToday.length && ui.previewDay == null ? (tt.tomorrow === 'Rest day' ? 'Next workout' : "Tomorrow's workout") : new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</div>
     <h1>${isRest ? (programRest ? esc(day.name) : 'Rest day') : esc(day.name)}</h1>
     <div class="head-meta">
       <span class="pill">${esc(p.name)}</span>
@@ -500,9 +515,13 @@ function viewToday() {
       <button class="pill pill-btn" data-act="sheet-profile">⚙ ${esc(profile().name)}</button>
     </div>
   </header>
-  ${doneToday.length ? `<div class="banner ok">✓ Logged today: ${doneToday.map(s => esc(s.name)).join(', ')}</div>` : ''}
+  <div class="tt-strip">
+    <div class="tt ${tt.done ? 'tt-done' : ''}"><span class="eyebrow">Today</span><b>${tt.done ? '✓ ' : ''}${esc(tt.today)}</b></div>
+    <div class="tt"><span class="eyebrow">Tomorrow</span><b>${esc(tt.tomorrow)}</b></div>
+  </div>
   ${week.done ? `<div class="banner ok">✓ All ${week.total} cycles of this program are complete. Showing the last cycle.</div>` : ''}
-  ${isRest ? `<div class="card"><p>${programRest ? 'Rest day in the program rotation.' : 'Today is a scheduled rest day.'} Next training day is <b>${esc(nextTrain.name)}</b>.</p>
+  ${manualRest ? `<div class="card"><p>Today is a rest day. Your workouts moved back a day, so <b>${esc(day.name)}</b> is tomorrow.</p>
+    <div class="row-btns"><button class="btn" data-act="rest-undo">Undo, train today</button></div></div>` : isRest ? `<div class="card"><p>${programRest ? 'Rest day in the program rotation.' : 'Today is a scheduled rest day.'} Next training day is <b>${esc(nextTrain.name)}</b>.</p>
     <div class="row-btns">
       ${programRest ? `<button class="btn primary" data-act="rest-done" data-i="${dayIdx}">Rest done, move to next day</button>` : ''}
       <button class="btn" data-act="pick-day" data-id="${nextTrain.id}">Train ${esc(nextTrain.name)} today</button>
@@ -514,7 +533,8 @@ function viewToday() {
     <div class="card-head"><h2>Exercises</h2><span class="muted">${ui.preview.slots.reduce((a, s) => a + (week.deload && !week.custom ? Math.ceil(s.sets / 2) : s.sets), 0)} sets · ${esc(effortText(week))}</span></div>
     ${slotList(ui.preview.slots, 'preview', { editable: false })}
   </section>
-  <button class="btn primary block big" data-act="start">Start workout</button>`}
+  <button class="btn primary block big" data-act="start">Start workout</button>
+  ${!doneToday.length && ui.previewDay == null ? '<button class="btn block ghost" data-act="rest-today">Make today a rest day</button>' : ''}`}
   <section class="card">
     <div class="card-head"><h2>Pick a different day</h2></div>
     <div class="chips">${p.days.map((d, i) => E.isRestDay(d) ? '' : `<button class="chip-btn ${d.id === day.id && !isRest ? 'on' : ''}" data-act="pick-day" data-id="${d.id}">${esc(d.name)}${i === rot ? ' ·next' : ''}</button>`).join('')}</div>
@@ -1640,6 +1660,8 @@ const actions = {
   'add-day': () => { const p = program(); p.days.push({ id: uid(), name: `Day ${p.days.length + 1}`, focus: 'full', slots: [] }); ui.editDay = p.days.length - 1; save(); render(); },
   'del-day': el => { const p = program(); if (p.days.length < 2) return toast('A program needs at least one day.'); if (confirm(`Delete ${p.days[+el.dataset.i].name}?`)) { p.days.splice(+el.dataset.i, 1); ui.editDay = null; save(); render(); } },
   'day-up': el => { const d = program().days, i = +el.dataset.i; if (i > 0) { [d[i - 1], d[i]] = [d[i], d[i - 1]]; ui.editDay = i - 1; save(); render(); } },
+  'rest-today': () => { state.restOn = todayISO(); ui.preview = null; save(); render(); window.scrollTo({ top: 0, behavior: 'smooth' }); toast('Rest day. Workouts pushed back a day.'); },
+  'rest-undo': () => { state.restOn = null; ui.preview = null; save(); render(); },
   'rest-done': el => { const p = program(); advanceRotation(p, +el.dataset.i); markReached(p.id); ui.preview = null; ui.previewDay = null; save(); render(); toast('Rest logged. Next day is up.'); },
   'add-rest': () => { const p = program(); p.days.push({ id: uid(), name: 'Rest', rest: true, slots: [] }); save(); render(); },
   'set-next': el => {
