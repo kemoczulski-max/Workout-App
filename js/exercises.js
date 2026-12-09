@@ -22,7 +22,7 @@ export const EQUIPMENT = {
   chest_press_machine: 'Chest Press Machine', shoulder_press_machine: 'Shoulder Press Machine',
   lateral_raise_machine: 'Lateral Raise Machine', lat_pulldown: 'Lat Pulldown',
   cable_row: 'Seated Cable Row', chest_supported_row: 'Chest-Supported Row Machine',
-  preacher: 'Preacher Bench', calf_machine: 'Calf Raise Machine', seated_calf_machine: 'Seated Calf Raise Machine', back_extension: '45° Back Extension',
+  preacher: 'Preacher Bench', calf_machine: 'Calf Raise Machine', seated_calf_machine: 'Seated Calf Raise Machine', preacher_machine: 'Preacher Curl Machine', back_extension: '45° Back Extension',
   hip_adductor: 'Hip Adductor Machine', hip_abductor: 'Hip Abductor Machine', assisted_pullup: 'Assisted Pull-up Machine',
   band: 'Resistance Bands', ab_machine: 'Ab Crunch Machine', iso_lateral: 'Iso-Lateral Plate-Loaded Machines (Hammer Strength)',
 };
@@ -113,6 +113,7 @@ export const EXERCISES = [
   X('bayesian_curl', 'Bayesian Cable Curl', 'biceps_stretch', { biceps: 1 }, ['cable'], 5, 5, false, 2.5),
   X('preacher_curl', 'EZ-Bar Preacher Curl', 'biceps_curl', { biceps: 1 }, ['ez_bar', 'preacher'], 5, 5, false, 5),
   X('db_preacher', 'Dumbbell Preacher Curl', 'biceps_curl', { biceps: 1 }, ['dumbbell', 'preacher'], 5, 5, false, 5),
+  X('machine_preacher', 'Machine Preacher Curl', 'biceps_curl', { biceps: 1 }, ['preacher_machine'], 5, 5, false, 5),
   X('ez_curl', 'EZ-Bar Curl', 'biceps_curl', { biceps: 1, forearms: 0.25 }, ['ez_bar'], 3, 4, false, 5),
   X('bb_curl', 'Barbell Curl', 'biceps_curl', { biceps: 1, forearms: 0.25 }, ['barbell'], 3, 4, false, 5),
   X('cable_curl', 'Cable Curl', 'biceps_curl', { biceps: 1 }, ['cable'], 3, 5, false, 5),
