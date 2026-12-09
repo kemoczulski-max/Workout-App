@@ -3,6 +3,9 @@ import * as E from './engine.js';
 import { DEFAULT_PROGRAM } from './programs.js';
 import { state, save, uid, todayISO, gist, setGist, syncNow, onSync, syncStatus, replaceState, resetAll, dropbox, setDropbox, clearDropbox, connectDropbox, finishDropboxCode, saveToDropbox } from './store.js';
 
+// Which version is running, shown in Setup. Bump together with CACHE in sw.js on every release.
+const appVersion = 'v35';
+
 // ================= helpers =================
 const $ = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -874,7 +877,7 @@ function viewSettings() {
     <label class="field mt">Code <input autocomplete="off" data-field="dropbox-code" placeholder="Paste the code Dropbox shows you"></label>
     <button class="btn sm primary" data-act="dropbox-finish">2. Finish connecting</button>`}
   </section>
-  <p class="muted small center">App version ${esc(appVersion.replace('lift-', '') || '?')} · <button class="link-btn" data-act="force-update">Force update</button></p>
+  <p class="muted small center">App version ${appVersion} · <button class="link-btn" data-act="force-update">Force update</button></p>
   <section class="card">
     <div class="card-head"><h2>Data</h2></div>
     <div class="row-btns">
@@ -1939,6 +1942,3 @@ if ('serviceWorker' in navigator) {
     location.reload();
   });
 }
-// Which version is running, shown in Setup.
-let appVersion = '';
-caches?.keys?.().then(k => { appVersion = k.find(x => x.startsWith('lift-')) || ''; }).catch(() => {});
