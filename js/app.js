@@ -1094,12 +1094,19 @@ function setRest(i, v) {
 // started on the last working set, it adds another of those rows. A per-rep technique (stretch pause,
 // slow eccentric, 1½ reps, failure) carries over to the new set. Otherwise it's a straight set.
 function extraSetTech(s) {
+  // The technique in progress: the set that the last checked-off row belongs to.
+  let k = -1;
+  s.log.forEach((x, n) => { if (x.done) k = n; });
+  if (k >= 0) {
+    while (k > 0 && s.log[k].sub) k--;
+    const T = E.techOf(s.log[k].t);
+    if (T?.sub && !s.log[k].warm) return { j: k, row: true, T };
+  }
   let j = -1;
-  s.log.forEach((x, k) => { if (!x.sub && !x.warm) j = k; });
+  s.log.forEach((x, n) => { if (!x.sub && !x.warm) j = n; });
   const x = s.log[j];
   const T = E.techOf(x?.t);
-  if (!T) return { j };
-  if (T.sub) return (x.done || s.log[j + 1]?.sub) ? { j, row: true, T } : { j };
+  if (!T || T.sub) return { j };
   return { j, t: x.t, pct: x.pct, T };
 }
 // Insert the extra rows a technique needs right after working set j (once).
