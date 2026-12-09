@@ -10,7 +10,7 @@ export const MUSCLES = {
   chest: 'Chest', front_delts: 'Front Delts', side_delts: 'Side Delts', rear_delts: 'Rear Delts',
   lats: 'Lats', upper_back: 'Upper Back', traps: 'Traps', biceps: 'Biceps', triceps: 'Triceps',
   forearms: 'Forearms', quads: 'Quads', hamstrings: 'Hamstrings', glutes: 'Glutes',
-  adductors: 'Adductors', calves: 'Calves', abs: 'Abs', lower_back: 'Lower Back',
+  adductors: 'Adductors', calves: 'Calves', tibialis: 'Tibialis', abs: 'Abs', lower_back: 'Lower Back',
 };
 
 export const EQUIPMENT = {
@@ -22,7 +22,7 @@ export const EQUIPMENT = {
   chest_press_machine: 'Chest Press Machine', shoulder_press_machine: 'Shoulder Press Machine',
   lateral_raise_machine: 'Lateral Raise Machine', lat_pulldown: 'Lat Pulldown',
   cable_row: 'Seated Cable Row', chest_supported_row: 'Chest-Supported Row Machine',
-  preacher: 'Preacher Bench', calf_machine: 'Calf Raise Machine', seated_calf_machine: 'Seated Calf Raise Machine', preacher_machine: 'Preacher Curl Machine', back_extension: '45° Back Extension',
+  preacher: 'Preacher Bench', calf_machine: 'Calf Raise Machine', seated_calf_machine: 'Seated Calf Raise Machine', preacher_machine: 'Preacher Curl Machine', donkey_calf_machine: 'Donkey Calf Raise Machine', tib_machine: 'Tibialis Raise Machine', back_extension: '45° Back Extension',
   hip_adductor: 'Hip Adductor Machine', hip_abductor: 'Hip Abductor Machine', assisted_pullup: 'Assisted Pull-up Machine',
   band: 'Resistance Bands', ab_machine: 'Ab Crunch Machine', iso_lateral: 'Iso-Lateral Plate-Loaded Machines (Hammer Strength)',
 };
@@ -35,7 +35,7 @@ export const PATTERNS = {
   biceps_curl: 'Curl', biceps_stretch: 'Stretch Curl', hammer_curl: 'Hammer Curl',
   squat: 'Squat', leg_press: 'Leg Press', lunge: 'Lunge / Split Squat', leg_ext: 'Knee Extension',
   hinge: 'Hip Hinge', leg_curl: 'Knee Flexion', hip_thrust: 'Hip Extension', adduction: 'Adduction',
-  abduction: 'Abduction', calf: 'Calf Raise', abs_flexion: 'Ab Flexion', abs_anti: 'Ab Anti-extension',
+  abduction: 'Abduction', calf: 'Calf Raise', tib_raise: 'Tibialis Raise', abs_flexion: 'Ab Flexion', abs_anti: 'Ab Anti-extension',
 };
 
 const X = (id, name, pattern, muscles, equip, len, sfr, compound = false, inc = 5) =>
@@ -156,10 +156,14 @@ export const EXERCISES = [
   // ---- Calves
   X('standing_calf', 'Standing Calf Raise', 'calf', { calves: 1 }, ['calf_machine'], 5, 5, false, 10),
   X('seated_calf', 'Seated Calf Raise', 'calf', { calves: 1 }, ['seated_calf_machine'], 4, 5, false, 10),
+  X('donkey_calf', 'Donkey Calf Raise', 'calf', { calves: 1 }, ['donkey_calf_machine'], 5, 5, false, 10),
   X('leg_press_calf', 'Leg Press Calf Raise', 'calf', { calves: 1 }, ['leg_press'], 5, 5, false, 20),
   X('smith_calf', 'Smith Machine Calf Raise', 'calf', { calves: 1 }, ['smith'], 5, 4, false, 10),
   X('db_calf', 'Single-Leg Dumbbell Calf Raise', 'calf', { calves: 1 }, ['dumbbell'], 5, 4, false, 5),
   X('bw_calf', 'Single-Leg Calf Raise (Step)', 'calf', { calves: 1 }, ['bodyweight'], 5, 3, false, 0),
+  // ---- Tibialis
+  X('tib_machine_raise', 'Seated Tibialis Raise', 'tib_raise', { tibialis: 1 }, ['tib_machine'], 3, 5, false, 5),
+  X('wall_tib_raise', 'Tibialis Raise (Wall)', 'tib_raise', { tibialis: 1 }, ['bodyweight'], 2, 4, false, 0),
   // ---- Abs
   X('cable_crunch', 'Cable Crunch', 'abs_flexion', { abs: 1 }, ['cable'], 4, 5, false, 5),
   X('hanging_leg_raise', 'Hanging Leg Raise', 'abs_flexion', { abs: 1 }, ['pullup_bar'], 4, 4, false, 0),

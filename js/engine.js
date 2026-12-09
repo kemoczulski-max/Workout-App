@@ -12,7 +12,7 @@ export const FOCUS = {
 export const FOCUS_LABEL = { push: 'Push', pull: 'Pull', legs: 'Legs', upper: 'Upper', lower: 'Lower', full: 'Full Body' };
 
 // Session effective-set targets per muscle [min, max] (advanced, each muscle trained 2x/week).
-const SMALL = new Set(['side_delts', 'rear_delts', 'biceps', 'triceps', 'calves', 'abs', 'traps', 'forearms', 'adductors', 'front_delts']);
+const SMALL = new Set(['tibialis', 'side_delts', 'rear_delts', 'biceps', 'triceps', 'calves', 'abs', 'traps', 'forearms', 'adductors', 'front_delts']);
 export const sessionTarget = m => (m === 'front_delts' ? [3, 9] : SMALL.has(m) ? [4, 9] : [6, 11]);
 export const weeklyTarget = m => (SMALL.has(m) ? [8, 18] : [12, 22]);
 
@@ -159,7 +159,7 @@ export function rateWeek(days, lib, scale = 1) {
     for (const m in s) total[m] = (total[m] || 0) + s[m] * scale;
   }
   const rows = Object.keys(MUSCLES)
-    .filter(m => !['forearms', 'lower_back'].includes(m))
+    .filter(m => !['forearms', 'lower_back', 'tibialis'].includes(m))
     .map(m => ({ m, sets: +(total[m] || 0).toFixed(1), target: weeklyTarget(m), score: bandScore(total[m] || 0, weeklyTarget(m)) }));
   const majors = rows.filter(r => !['abs', 'adductors', 'traps', 'front_delts'].includes(r.m));
   const score = Math.round((majors.reduce((a, r) => a + r.score, 0) / majors.length) * 100);
@@ -180,7 +180,7 @@ export function estimateMinutes(slots, lib) {
 // ---------- on-the-fly generator ----------
 const repScheme = ex =>
   ex.compound ? { reps: [6, 10], rest: 150 }
-  : ['lateral_raise', 'calf', 'rear_delt'].includes(ex.pattern) ? { reps: [12, 20], rest: 75 }
+  : ['lateral_raise', 'calf', 'tib_raise', 'rear_delt'].includes(ex.pattern) ? { reps: [12, 20], rest: 75 }
   : { reps: [10, 15], rest: 90 };
 
 // opts: { muscles: [...], minutes, seed }
