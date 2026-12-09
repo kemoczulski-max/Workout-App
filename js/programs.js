@@ -50,7 +50,7 @@ export const DEFAULT_PROGRAM = {
       id: 'legs_a', name: 'Legs A (Quads)', focus: 'legs', slots: [
         s('hack_squat', 3, 6, 10, 180),
         s('rdl', 3, 8, 10, 150),
-        s('hip_thrust', 3, 8, 12, 120),
+        s('machine_hip_thrust', 3, 8, 12, 120),
         later(s('leg_ext', 3, 10, 15, 0, 'A1'), null, 'drop'),
         later(s('seated_curl', 3, 10, 15, 75, 'A2'), 'partials', 'partials'),
         s('adductor_machine', 2, 12, 15, 0, 'B1'),

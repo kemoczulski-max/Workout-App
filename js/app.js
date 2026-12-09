@@ -4,7 +4,7 @@ import { DEFAULT_PROGRAM } from './programs.js';
 import { state, save, uid, todayISO, gist, setGist, syncNow, onSync, syncStatus, replaceState, resetAll, dropbox, setDropbox, clearDropbox, connectDropbox, finishDropboxCode, saveToDropbox } from './store.js';
 
 // Which version is running, shown in Setup. Bump together with CACHE in sw.js on every release.
-const appVersion = 'v36';
+const appVersion = 'v37';
 
 // ================= helpers =================
 const $ = sel => document.querySelector(sel);
@@ -812,7 +812,7 @@ function viewSettings() {
     'Free weights': ['barbell', 'rack', 'dumbbell', 'ez_bar', 'bench', 'incline_bench', 'preacher', 'band'],
     'Bodyweight stations': ['pullup_bar', 'dip_station', 'assisted_pullup', 'back_extension'],
     'Cables': ['cable', 'lat_pulldown', 'cable_row'],
-    'Machines': ['smith', 'leg_press', 'hack_squat', 'pendulum', 'leg_ext', 'seated_leg_curl', 'lying_leg_curl', 'pec_deck', 'chest_press_machine', 'shoulder_press_machine', 'lateral_raise_machine', 'chest_supported_row', 'calf_machine', 'seated_calf_machine', 'donkey_calf_machine', 'tib_machine', 'preacher_machine', 'hip_adductor', 'hip_abductor'],
+    'Machines': ['smith', 'leg_press', 'hack_squat', 'pendulum', 'leg_ext', 'seated_leg_curl', 'lying_leg_curl', 'pec_deck', 'chest_press_machine', 'shoulder_press_machine', 'lateral_raise_machine', 'chest_supported_row', 'calf_machine', 'seated_calf_machine', 'donkey_calf_machine', 'tib_machine', 'preacher_machine', 'hip_thrust_machine', 'hip_adductor', 'hip_abductor'],
   };
   const st = syncStatus;
   return `
@@ -1912,7 +1912,7 @@ function addNewEquipment() {
   const done = state.settings.equipAdded || [];
   const gym = state.profiles.gym;
   let changed = false;
-  for (const id of ['iso_lateral', 'ab_machine', 'seated_calf_machine', 'preacher_machine', 'donkey_calf_machine', 'tib_machine']) {
+  for (const id of ['iso_lateral', 'ab_machine', 'seated_calf_machine', 'preacher_machine', 'donkey_calf_machine', 'tib_machine', 'hip_thrust_machine']) {
     if (done.includes(id)) continue;
     if (gym && !gym.equip.includes(id)) gym.equip.push(id);
     done.push(id); changed = true;
@@ -1920,13 +1920,29 @@ function addNewEquipment() {
   if (changed) { state.settings.equipAdded = done; ui.preview = null; save(); }
 }
 
+// One-time: the hip thrust Kellen logs is the plate-loaded machine. Point the program slots and past
+// logs at it, so load suggestions carry over. Leaves every other program edit alone.
+function useHipThrustMachine() {
+  if (state.settings.hipThrustMachine) return;
+  for (const p of Object.values(state.programs)) for (const d of p.days || []) for (const sl of d.slots || []) if (sl.ex === 'hip_thrust') sl.ex = 'machine_hip_thrust';
+  for (const s of state.sessions) {
+    let hit = false;
+    for (const sl of s.slots) if (sl.ex === 'hip_thrust') { sl.ex = 'machine_hip_thrust'; hit = true; }
+    if (hit) s.updatedAt = Date.now();
+  }
+  state.settings.hipThrustMachine = true;
+  ui.preview = null;
+  save();
+}
+
 // ================= boot =================
 addNewEquipment();
+useHipThrustMachine();
 upgradeDefaultProgram();
 migrateCalendar();
 render({ keepScroll: false });
 if (state.active) keepAwake(true);
-if (gist().token || dropbox().refresh) syncNow().then(() => { upgradeDefaultProgram(); migrateCalendar(); ui.preview = null; render(); }).catch(() => {});
+if (gist().token || dropbox().refresh) syncNow().then(() => { useHipThrustMachine(); upgradeDefaultProgram(); migrateCalendar(); ui.preview = null; render(); }).catch(() => {});
 // Updates: check for a new version each time the app comes to the front, and reload once
 // when it takes over, so a new version applies on the next open instead of the one after.
 if ('serviceWorker' in navigator) {

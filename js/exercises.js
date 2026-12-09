@@ -22,7 +22,7 @@ export const EQUIPMENT = {
   chest_press_machine: 'Chest Press Machine', shoulder_press_machine: 'Shoulder Press Machine',
   lateral_raise_machine: 'Lateral Raise Machine', lat_pulldown: 'Lat Pulldown',
   cable_row: 'Seated Cable Row', chest_supported_row: 'Chest-Supported Row Machine',
-  preacher: 'Preacher Bench', calf_machine: 'Calf Raise Machine', seated_calf_machine: 'Seated Calf Raise Machine', preacher_machine: 'Preacher Curl Machine', donkey_calf_machine: 'Donkey Calf Raise Machine', tib_machine: 'Tibialis Raise Machine', back_extension: '45° Back Extension',
+  preacher: 'Preacher Bench', calf_machine: 'Calf Raise Machine', seated_calf_machine: 'Seated Calf Raise Machine', preacher_machine: 'Preacher Curl Machine', donkey_calf_machine: 'Donkey Calf Raise Machine', tib_machine: 'Tibialis Raise Machine', hip_thrust_machine: 'Hip Thrust Machine (Plate-Loaded)', back_extension: '45° Back Extension',
   hip_adductor: 'Hip Adductor Machine', hip_abductor: 'Hip Abductor Machine', assisted_pullup: 'Assisted Pull-up Machine',
   band: 'Resistance Bands', ab_machine: 'Ab Crunch Machine', iso_lateral: 'Iso-Lateral Plate-Loaded Machines (Hammer Strength)',
 };
@@ -148,6 +148,7 @@ export const EXERCISES = [
   X('nordic', 'Nordic Ham Curl', 'leg_curl', { hamstrings: 1 }, ['bodyweight'], 4, 2, false, 0),
   X('db_leg_curl', 'Dumbbell Leg Curl', 'leg_curl', { hamstrings: 1 }, ['dumbbell', 'bench'], 3, 3, false, 5),
   X('hip_thrust', 'Barbell Hip Thrust', 'hip_thrust', { glutes: 1, hamstrings: 0.25, quads: 0.25 }, ['barbell', 'bench'], 2, 4, true, 10),
+  X('machine_hip_thrust', 'Machine Hip Thrust (Plate-Loaded)', 'hip_thrust', { glutes: 1, hamstrings: 0.25, quads: 0.25 }, ['hip_thrust_machine'], 2, 5, true, 10),
   X('smith_hip_thrust', 'Smith Machine Hip Thrust', 'hip_thrust', { glutes: 1, hamstrings: 0.25, quads: 0.25 }, ['smith', 'bench'], 2, 5, true, 10),
   X('glute_bridge', 'Single-Leg Glute Bridge', 'hip_thrust', { glutes: 1, hamstrings: 0.5 }, ['bodyweight'], 2, 3, false, 0),
   X('adductor_machine', 'Hip Adduction Machine', 'adduction', { adductors: 1 }, ['hip_adductor'], 4, 5, false, 10),
