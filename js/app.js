@@ -594,7 +594,7 @@ function viewActive() {
       <div class="row-btns">
         <button class="btn sm ghost" data-act="lift" data-ex="${s.ex}" data-i="${i}">History · % 1RM</button>
         <button class="btn sm ghost" data-act="add-warm" data-i="${i}">+ Warm-up</button>
-        <button class="btn sm ghost" data-act="add-set" data-i="${i}">+ Set</button>
+        ${(() => { const t = extraSetTech(s); return t.T ? `<button class="btn sm ghost" data-act="add-set" data-i="${i}">+ ${esc(t.T.short)}${t.row ? '' : ' set'}</button><button class="btn sm ghost" data-act="add-set" data-plain="1" data-i="${i}">+ Set</button>` : `<button class="btn sm ghost" data-act="add-set" data-i="${i}">+ Set</button>`; })()}
         <button class="btn sm ghost" data-act="del-set" data-i="${i}">− Set</button>
         <button class="btn sm" data-act="taken" data-where="active" data-i="${i}">Taken</button>
         <button class="btn sm" data-act="swap" data-where="active" data-i="${i}">Swap</button>
@@ -1089,6 +1089,18 @@ function setRest(i, v) {
   save({ sync: !!perm });
   closeSheet(); render();
   toast(`Rest set to ${s.rest ? s.rest + ' sec' : 'none'}${perm ? ', saved to the program' : ' for this workout'}.`);
+}
+// What "+ Set" adds. Once a technique with extra rows (myo, drop, rest-pause, cluster...) has been
+// started on the last working set, it adds another of those rows. A per-rep technique (stretch pause,
+// slow eccentric, 1½ reps, failure) carries over to the new set. Otherwise it's a straight set.
+function extraSetTech(s) {
+  let j = -1;
+  s.log.forEach((x, k) => { if (!x.sub && !x.warm) j = k; });
+  const x = s.log[j];
+  const T = E.techOf(x?.t);
+  if (!T) return { j };
+  if (T.sub) return (x.done || s.log[j + 1]?.sub) ? { j, row: true, T } : { j };
+  return { j, t: x.t, pct: x.pct, T };
 }
 // Insert the extra rows a technique needs right after working set j (once).
 function addTechRows(s, j, extra = null) {
@@ -1592,7 +1604,13 @@ const actions = {
     if (isNaN(v)) return toast('Enter a number of seconds.');
     setRest(ui.sheet.i, v);
   },
-  'add-set': el => { const s = state.active.slots[+el.dataset.i]; const last = workSets(s.log).pop(); s.log.push({ w: last?.w ?? '', r: '', done: false }); save({ sync: false }); render(); },
+  'add-set': el => {
+    const s = state.active.slots[+el.dataset.i];
+    const t = el.dataset.plain ? {} : extraSetTech(s);
+    if (t.row) addTechRows(s, t.j, 1); // another myo mini-set, drop, rest-pause round, etc.
+    else { const last = workSets(s.log).pop(); s.log.push({ w: last?.w ?? '', r: '', done: false, ...(t.t && { t: t.t }), ...(t.pct && { pct: t.pct }) }); }
+    save({ sync: false }); render();
+  },
   'del-set': el => { const s = state.active.slots[+el.dataset.i]; if (s.log.length > 1) { if (s.log[s.log.length - 1].sub) s.log.pop(); else if (workSets(s.log).length > 1 || s.log[s.log.length - 1].warm) s.log.pop(); } save({ sync: false }); render(); },
   'toggle-rating': () => { ui.showRating = !ui.showRating; render(); },
   finish: () => tryFinish(),
