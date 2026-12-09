@@ -587,7 +587,7 @@ function viewActive() {
           <input inputmode="decimal" data-field="w" data-i="${i}" data-j="${j}" value="${x.w ?? ''}" placeholder="${x.sub ? '' : x.warm ? (wu[wIdx]?.w ?? '') : s.suggest?.weight ?? '—'}">
           <input inputmode="numeric" data-field="r" data-i="${i}" data-j="${j}" value="${x.r ?? ''}" placeholder="${rph}">
           <button class="check ${x.done ? 'on' : ''}" data-act="done" data-i="${i}" data-j="${j}" aria-label="Complete set">✓</button>
-        </div>${!x.sub && T ? `<div class="set-tech"><span class="chip grp">${esc(T.short)}</span> <span class="muted">${esc(x.t === 'drop' ? `Strip ~${x.pct || T.pct}% and go again, no rest.` : T.desc)}${T.sub && !s.log[j + 1]?.sub ? ' <b>Check this set off and a row opens below to log it.</b>' : ''}</span></div>` : ''}`;
+        </div>${!x.sub && T ? `<div class="set-tech"><span class="chip grp">${esc(T.short)}</span> <span class="muted">${esc(x.t === 'drop' ? `Strip ~${x.pct || T.pct}% and go again, no rest.` : T.desc)}${T.sub && !s.log[j + 1]?.sub ? ' <b>Check this set off and a row opens below to log it.</b>' : ''}</span></div>` : ''}${x.sub && !s.log[j + 1]?.sub ? (() => { let m = j; while (m > 0 && s.log[m].sub) m--; return `<div class="tech-add-row"><button class="btn sm ghost" data-act="tech-add" data-i="${i}" data-j="${m}">+ ${esc(T?.short || 'Mini-set')} ${x.sub === 'drop' || x.sub === 'mech' ? 'drop' : x.sub === 'partials' ? 'round' : 'mini-set'}</button></div>`; })() : ''}`;
         }).join('')}
       </div>
       <p class="muted small set-hint">Tap a set number to make it a warm-up or add a drop set, myo-reps, rest-pause and more.</p>
@@ -1611,6 +1611,7 @@ const actions = {
     if (isNaN(v)) return toast('Enter a number of seconds.');
     setRest(ui.sheet.i, v);
   },
+  'tech-add': el => { const s = state.active.slots[+el.dataset.i]; addTechRows(s, +el.dataset.j, 1); save({ sync: false }); render(); },
   'add-set': el => {
     const s = state.active.slots[+el.dataset.i];
     const t = el.dataset.plain ? {} : extraSetTech(s);

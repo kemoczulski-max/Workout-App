@@ -353,3 +353,5 @@ textarea.full { resize: vertical; font-size: 14px; }
 .ul-row { grid-template-columns: 34px 1fr 1fr auto !important; }
 .ul-btns { display: flex; gap: 6px; align-items: center; }
 .ul-btns .check { width: 44px; }
+
+.tech-add-row { padding: 2px 0 8px 52px; }
