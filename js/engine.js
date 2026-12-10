@@ -58,7 +58,8 @@ export function substitutes(id, lib, ctx, used = new Set(), limit = 8) {
     .filter(e => e.id !== id && !used.has(e.id) && isAvailable(e, ctx))
     .map(e => {
       const sim = similarity(base, e);
-      return { ex: e, sim, score: sim * 0.7 + quality(e) * 0.3 };
+      // Same movement pattern ranks first even when muscle overlap is already 100%.
+      return { ex: e, sim, score: sim * 0.7 + quality(e) * 0.3 + (e.pattern === base.pattern ? 0.1 : 0) };
     })
     .filter(r => r.sim >= 0.55)
     .sort((a, b) => b.score - a.score)

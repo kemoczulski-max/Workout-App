@@ -22,7 +22,7 @@ export const EQUIPMENT = {
   chest_press_machine: 'Chest Press Machine', shoulder_press_machine: 'Shoulder Press Machine',
   lateral_raise_machine: 'Lateral Raise Machine', lat_pulldown: 'Lat Pulldown',
   cable_row: 'Seated Cable Row', chest_supported_row: 'Chest-Supported Row Machine',
-  preacher: 'Preacher Bench', calf_machine: 'Calf Raise Machine', seated_calf_machine: 'Seated Calf Raise Machine', preacher_machine: 'Preacher Curl Machine', donkey_calf_machine: 'Donkey Calf Raise Machine', tib_machine: 'Tibialis Raise Machine', hip_thrust_machine: 'Hip Thrust Machine (Plate-Loaded)', back_extension: '45° Back Extension',
+  preacher: 'Preacher Bench', calf_machine: 'Calf Raise Machine', seated_calf_machine: 'Seated Calf Raise Machine', preacher_machine: 'Preacher Curl Machine', donkey_calf_machine: 'Donkey Calf Raise Machine', tib_machine: 'Tibialis Raise Machine', hip_thrust_machine: 'Hip Thrust Machine (Plate-Loaded)', kickback_machine: 'Glute Kickback Machine', rotary_torso: 'Rotary Torso Machine', belt_squat: 'Belt Squat', back_extension: '45° Back Extension',
   hip_adductor: 'Hip Adductor Machine', hip_abductor: 'Hip Abductor Machine', assisted_pullup: 'Assisted Pull-up Machine',
   band: 'Resistance Bands', ab_machine: 'Ab Crunch Machine', iso_lateral: 'Iso-Lateral Plate-Loaded Machines (Hammer Strength)',
 };
@@ -35,7 +35,7 @@ export const PATTERNS = {
   biceps_curl: 'Curl', biceps_stretch: 'Stretch Curl', hammer_curl: 'Hammer Curl',
   squat: 'Squat', leg_press: 'Leg Press', lunge: 'Lunge / Split Squat', leg_ext: 'Knee Extension',
   hinge: 'Hip Hinge', leg_curl: 'Knee Flexion', hip_thrust: 'Hip Extension', adduction: 'Adduction',
-  abduction: 'Abduction', calf: 'Calf Raise', tib_raise: 'Tibialis Raise', abs_flexion: 'Ab Flexion', abs_anti: 'Ab Anti-extension',
+  abduction: 'Abduction', calf: 'Calf Raise', tib_raise: 'Tibialis Raise', abs_flexion: 'Ab Flexion', abs_anti: 'Ab Anti-extension', abs_rotation: 'Ab Rotation', kickback: 'Glute Kickback',
 };
 
 const X = (id, name, pattern, muscles, equip, len, sfr, compound = false, inc = 5) =>
@@ -124,6 +124,7 @@ export const EXERCISES = [
   // ---- Quads
   X('bb_squat', 'Barbell Back Squat', 'squat', { quads: 1, glutes: 0.75, adductors: 0.5, lower_back: 0.25 }, ['barbell', 'rack'], 4, 2, true, 10),
   X('front_squat', 'Front Squat', 'squat', { quads: 1, glutes: 0.5, adductors: 0.5, abs: 0.25 }, ['barbell', 'rack'], 4, 2, true, 5),
+  X('belt_squat_ex', 'Belt Squat', 'squat', { quads: 1, glutes: 0.75, adductors: 0.5 }, ['belt_squat'], 4, 5, true, 10),
   X('hack_squat', 'Hack Squat', 'squat', { quads: 1, glutes: 0.5, adductors: 0.5 }, ['hack_squat'], 5, 4, true, 10),
   X('pendulum_squat', 'Pendulum Squat', 'squat', { quads: 1, glutes: 0.5, adductors: 0.5 }, ['pendulum'], 5, 5, true, 10),
   X('smith_squat', 'Smith Machine Squat', 'squat', { quads: 1, glutes: 0.5, adductors: 0.5 }, ['smith'], 4, 4, true, 10),
@@ -149,6 +150,8 @@ export const EXERCISES = [
   X('db_leg_curl', 'Dumbbell Leg Curl', 'leg_curl', { hamstrings: 1 }, ['dumbbell', 'bench'], 3, 3, false, 5),
   X('hip_thrust', 'Barbell Hip Thrust', 'hip_thrust', { glutes: 1, hamstrings: 0.25, quads: 0.25 }, ['barbell', 'bench'], 2, 4, true, 10),
   X('machine_hip_thrust', 'Machine Hip Thrust (Plate-Loaded)', 'hip_thrust', { glutes: 1, hamstrings: 0.25, quads: 0.25 }, ['hip_thrust_machine'], 2, 5, true, 10),
+  X('machine_kickback', 'Machine Glute Kickback', 'kickback', { glutes: 1, hamstrings: 0.25 }, ['kickback_machine'], 3, 5, false, 10),
+  X('cable_kickback', 'Cable Glute Kickback', 'kickback', { glutes: 1, hamstrings: 0.25 }, ['cable'], 3, 4, false, 5),
   X('smith_hip_thrust', 'Smith Machine Hip Thrust', 'hip_thrust', { glutes: 1, hamstrings: 0.25, quads: 0.25 }, ['smith', 'bench'], 2, 5, true, 10),
   X('glute_bridge', 'Single-Leg Glute Bridge', 'hip_thrust', { glutes: 1, hamstrings: 0.5 }, ['bodyweight'], 2, 3, false, 0),
   X('adductor_machine', 'Hip Adduction Machine', 'adduction', { adductors: 1 }, ['hip_adductor'], 4, 5, false, 10),
@@ -173,6 +176,8 @@ export const EXERCISES = [
   X('ab_wheel', 'Ab Wheel Rollout', 'abs_anti', { abs: 1, lats: 0.25 }, ['bodyweight'], 5, 4, false, 0),
   X('pallof_press', 'Pallof Press', 'abs_anti', { abs: 1 }, ['cable'], 2, 5, false, 2.5),
   X('ab_machine_crunch', 'Ab Crunch Machine', 'abs_flexion', { abs: 1 }, ['ab_machine'], 4, 5, false, 5),
+  X('rotary_torso_rot', 'Rotary Torso Machine', 'abs_rotation', { abs: 1 }, ['rotary_torso'], 3, 5, false, 10),
+  X('cable_woodchop', 'Cable Woodchop', 'abs_rotation', { abs: 1 }, ['cable'], 3, 4, false, 5),
   X('captain_knee_raise', "Captain's Chair Knee Raise", 'abs_flexion', { abs: 1 }, ['dip_station'], 3, 4, false, 0),
 
   // ---- Iso-lateral plate-loaded machines (Hammer Strength style): each arm/leg moves its own lever.
@@ -193,7 +198,7 @@ export const EXERCISES = [
 ];
 
 // Done one side at a time: the reps column counts reps per side.
-const PER_SIDE = ['cable_lateral', 'single_arm_pulldown', 'db_row', 'bayesian_curl', 'bulgarian', 'walking_lunge', 'smith_split_squat', 'bw_split_squat', 'glute_bridge', 'db_calf', 'bw_calf', 'pallof_press'];
+const PER_SIDE = ['cable_lateral', 'single_arm_pulldown', 'db_row', 'bayesian_curl', 'bulgarian', 'walking_lunge', 'smith_split_squat', 'bw_split_squat', 'glute_bridge', 'db_calf', 'bw_calf', 'pallof_press', 'cable_kickback', 'machine_kickback', 'rotary_torso_rot', 'cable_woodchop'];
 EXERCISES.forEach(e => { if (PER_SIDE.includes(e.id)) e.perSide = true; });
 
 export const BY_ID = Object.fromEntries(EXERCISES.map(e => [e.id, e]));
