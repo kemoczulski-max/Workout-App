@@ -11,14 +11,11 @@ const ALL_SETS = new Set(['pause', 'eccentric', 'onehalf']);
 const it = t => (t ? { t, on: ALL_SETS.has(t) ? 'all' : 'last' } : null);
 const later = (slot, w3, w4) => ({ ...slot, byCycle: [null, null, w3 ? { intensity: it(w3) } : null, w4 ? { intensity: it(w4) } : null, null] });
 
-// Ab circuit: 3 exercises back to back, 2 rounds, 90 sec between rounds.
-const absA = [s('cable_crunch', 2, 10, 15, 0, 'Abs 1'), s('hanging_leg_raise', 2, 10, 15, 0, 'Abs 2'), s('pallof_press', 2, 10, 12, 90, 'Abs 3')];
-const absB = [s('decline_crunch', 2, 10, 15, 0, 'Abs 1'), s('ab_wheel', 2, 8, 12, 0, 'Abs 2'), s('pallof_press', 2, 10, 12, 90, 'Abs 3')];
 
 export const DEFAULT_PROGRAM = {
   id: 'ppl6',
   name: 'PPL x2 — Hypertrophy',
-  rev: 4,
+  rev: 5,
   days: [
     {
       id: 'push_a', name: 'Push A (Chest)', focus: 'push', slots: [
@@ -30,7 +27,9 @@ export const DEFAULT_PROGRAM = {
         s('cable_oh_ext', 3, 10, 15, 90, 'A2'),
         s('rope_pushdown', 3, 12, 15, 0, 'B1'),
         s('cable_rear_fly', 3, 12, 20, 60, 'B2'),
-        ...absA,
+        // Core 1: loaded flexion (straight sets, progress the load).
+        s('cable_crunch', 3, 10, 15, 90),
+        s('hanging_leg_raise', 3, 10, 15, 90),
       ],
     },
     {
@@ -43,7 +42,6 @@ export const DEFAULT_PROGRAM = {
         later(s('reverse_pec_deck', 3, 12, 20, 75, 'A2'), null, 'myo'),
         s('hammer_curl', 3, 10, 12, 0, 'B1'),
         s('cable_shrug', 3, 12, 15, 60, 'B2'),
-        ...absB,
       ],
     },
     {
@@ -56,6 +54,10 @@ export const DEFAULT_PROGRAM = {
         s('adductor_machine', 2, 12, 15, 0, 'B1'),
         s('abductor_machine', 2, 12, 20, 60, 'B2'),
         later(s('standing_calf', 4, 10, 15, 60), 'pause', 'pause'),
+        // Core 2: anti-extension and stability circuit.
+        s('ab_wheel', 2, 8, 12, 0, 'Abs 1'),
+        s('rkc_plank', 2, 30, 45, 0, 'Abs 2'),
+        s('dead_bug', 2, 10, 12, 90, 'Abs 3'),
       ],
     },
     {
@@ -68,7 +70,8 @@ export const DEFAULT_PROGRAM = {
         s('ez_skull', 3, 10, 12, 75, 'A2'),
         later(s('bar_pushdown', 2, 12, 15, 0, 'B1'), null, 'drop'),
         s('face_pull', 2, 15, 20, 60, 'B2'),
-        ...absA,
+        // Lumbar: direct low back work (Legs B back extensions are the second exposure).
+        s('superman_hold', 3, 30, 45, 60),
       ],
     },
     {
@@ -81,7 +84,10 @@ export const DEFAULT_PROGRAM = {
         later(s('face_pull', 3, 15, 20, 60, 'A2'), 'myo', 'myo'),
         s('rope_hammer', 3, 10, 15, 0, 'B1'),
         s('db_shrug', 3, 10, 15, 60, 'B2'),
-        ...absB,
+        // Core 3: lateral, anti-rotation and hip flexion (no grip needed after pull-ups).
+        s('side_plank_lift', 2, 10, 12, 0, 'Abs 1'),
+        s('pallof_press', 2, 10, 12, 0, 'Abs 2'),
+        s('captain_db_knee_raise', 2, 10, 15, 90, 'Abs 3'),
       ],
     },
     {
@@ -94,7 +100,6 @@ export const DEFAULT_PROGRAM = {
         s('leg_ext', 2, 12, 15, 0, 'A1'),
         s('seated_curl', 2, 10, 15, 60, 'A2'),
         later(s('leg_press_calf', 4, 12, 20, 60), 'pause', 'myo'),
-        ...absA,
       ],
     },
   ],

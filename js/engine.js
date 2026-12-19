@@ -97,7 +97,7 @@ export function rotateSlots(slots, lib, ctx, block, anchors = 2) {
     if (i < anchors || slot.keep || !lib[slot.ex]) return slot;
     const base = lib[slot.ex];
     const alts = substitutes(slot.ex, lib, ctx, used, 8)
-      .filter(r => r.sim >= 0.7 && quality(r.ex) >= quality(base) - 0.1 && (r.ex.unit || null) === (base.unit || null))
+      .filter(r => r.sim >= 0.7 && quality(r.ex) >= quality(base) - 0.1 && (r.ex.unit || null) === (base.unit || null) && !!r.ex.perSide === !!base.perSide && (!/^(abs|lumbar)_/.test(base.pattern) || r.ex.pattern === base.pattern))
       .map(r => r.ex.id)
       .slice(0, 4);
     if (!alts.length) return slot;

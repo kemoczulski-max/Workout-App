@@ -35,7 +35,7 @@ export const PATTERNS = {
   biceps_curl: 'Curl', biceps_stretch: 'Stretch Curl', hammer_curl: 'Hammer Curl',
   squat: 'Squat', leg_press: 'Leg Press', lunge: 'Lunge / Split Squat', leg_ext: 'Knee Extension',
   hinge: 'Hip Hinge', leg_curl: 'Knee Flexion', hip_thrust: 'Hip Extension', adduction: 'Adduction',
-  abduction: 'Abduction', calf: 'Calf Raise', tib_raise: 'Tibialis Raise', abs_flexion: 'Ab Flexion', abs_anti: 'Ab Anti-extension', abs_rotation: 'Ab Rotation', kickback: 'Glute Kickback',
+  abduction: 'Abduction', calf: 'Calf Raise', tib_raise: 'Tibialis Raise', abs_flexion: 'Ab Flexion', abs_anti: 'Ab Anti-extension', abs_rotation: 'Ab Rotation', kickback: 'Glute Kickback', abs_lateral: 'Ab Lateral / Carry', lumbar_ext: 'Lumbar Extension',
 };
 
 const X = (id, name, pattern, muscles, equip, len, sfr, compound = false, inc = 5) =>
@@ -195,11 +195,25 @@ export const EXERCISES = [
   X('iso_leg_press', 'Iso-Lateral Leg Press', 'leg_press', { quads: 1, glutes: 0.5, adductors: 0.5 }, ['iso_lateral'], 4, 4, true, 20),
   X('iso_leg_ext', 'Iso-Lateral Leg Extension', 'leg_ext', { quads: 1 }, ['iso_lateral'], 3, 5, false, 10),
   X('iso_kneeling_curl', 'Iso-Lateral Kneeling Leg Curl', 'leg_curl', { hamstrings: 1 }, ['iso_lateral'], 3, 5, false, 5),
+  // ---- Core and lumbar work adapted from the CORE4 ABS program. Timed holds count seconds in the reps column.
+  X('rkc_plank', 'RKC Plank', 'abs_anti', { abs: 1 }, ['bodyweight'], 3, 4, false, 0),
+  X('dead_bug', 'Dead Bug', 'abs_anti', { abs: 1 }, ['bodyweight'], 3, 5, false, 0),
+  X('side_plank_lift', 'Weighted Side Plank Lift', 'abs_lateral', { abs: 1 }, ['dumbbell'], 3, 4, false, 5),
+  X('suitcase_carry', 'DB Suitcase Carry (per side)', 'abs_lateral', { abs: 1, forearms: 0.5, traps: 0.25 }, ['dumbbell'], 2, 4, false, 5),
+  X('captain_db_knee_raise', "Captain's Chair DB Knee Raise", 'abs_flexion', { abs: 1 }, ['dip_station', 'dumbbell'], 4, 3, false, 5),
+  X('hanging_sya_hold', 'Hanging S.Y.A. Hold', 'abs_flexion', { abs: 1, forearms: 0.25 }, ['pullup_bar'], 4, 3, false, 0),
+  X('superman_hold', 'Superman Hold', 'lumbar_ext', { lower_back: 1, glutes: 0.5 }, ['bodyweight'], 3, 4, false, 0),
+  X('bird_dog', 'Bird Dog', 'lumbar_ext', { lower_back: 0.75, abs: 0.5, glutes: 0.5 }, ['bodyweight'], 2, 4, false, 0),
+  X('hyperextension', 'Hyperextension (Lumbar Focus)', 'lumbar_ext', { lower_back: 1, glutes: 0.5, hamstrings: 0.25 }, ['back_extension'], 4, 4, false, 5),
+  X('db_good_morning', 'DB Good Morning', 'lumbar_ext', { lower_back: 1, hamstrings: 0.5, glutes: 0.5 }, ['dumbbell'], 4, 3, false, 5),
 ];
 
 // Done one side at a time: the reps column counts reps per side.
-const PER_SIDE = ['cable_lateral', 'single_arm_pulldown', 'db_row', 'bayesian_curl', 'bulgarian', 'walking_lunge', 'smith_split_squat', 'bw_split_squat', 'glute_bridge', 'db_calf', 'bw_calf', 'pallof_press', 'cable_kickback', 'machine_kickback', 'rotary_torso_rot', 'cable_woodchop'];
+const PER_SIDE = ['cable_lateral', 'single_arm_pulldown', 'db_row', 'bayesian_curl', 'bulgarian', 'walking_lunge', 'smith_split_squat', 'bw_split_squat', 'glute_bridge', 'db_calf', 'bw_calf', 'pallof_press', 'cable_kickback', 'machine_kickback', 'rotary_torso_rot', 'cable_woodchop', 'side_plank_lift', 'bird_dog'];
 EXERCISES.forEach(e => { if (PER_SIDE.includes(e.id)) e.perSide = true; });
+
+// Timed holds: the reps column counts seconds.
+EXERCISES.forEach(e => { if (['rkc_plank', 'suitcase_carry', 'hanging_sya_hold', 'superman_hold'].includes(e.id)) e.unit = 'sec'; });
 
 export const BY_ID = Object.fromEntries(EXERCISES.map(e => [e.id, e]));
 

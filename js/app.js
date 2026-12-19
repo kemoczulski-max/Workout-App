@@ -1846,7 +1846,7 @@ function upgradeDefaultProgram() {
   updateProgram(p, { name: p.name, days: structuredClone(DEFAULT_PROGRAM.days), cycles: p.cycles });
   p.rev = DEFAULT_PROGRAM.rev;
   save();
-  setTimeout(() => toast('Program updated: more volume on every day.'), 600);
+  setTimeout(() => toast('Program updated: new core and low back plan.'), 600);
 }
 
 // Keep an open sheet sitting on top of the iPhone keyboard. iOS doesn't shrink fixed
