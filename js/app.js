@@ -90,7 +90,16 @@ function currentWeek(pid = state.settings.activeProgram) {
   return E.mesoWeek(Math.max(0, n), E.trainingDays(p).length || 1);
 }
 const effortText = week => week.effort || `RIR ${week.rir}`;
-const daySlots = (day, week) => (day.slots || []).map(s => E.slotFor(s, week.idx));
+// Which training block the program is in; accessories rotate each block (settings.rotate, on by default).
+function blockNo(pid = state.settings.activeProgram) {
+  if (state.settings.rotate === false) return 0;
+  const p = program(pid);
+  if (!p) return 0;
+  if (p.cycles?.length) return Math.floor((state.cycleIdx?.[p.id] || 0) / p.cycles.length);
+  const per = (E.trainingDays(p).length || 1) * E.MESO.length;
+  return Math.floor(programSessions(pid).length / per) + (state.settings.blockBump || 0);
+}
+const daySlots = (day, week) => E.rotateSlots((day.slots || []).map(s => E.slotFor(s, week.idx)), lib(), ctx(), blockNo());
 const nextIdx = (p, i) => (i + 1) % p.days.length;
 
 // Advance the rotation past day i; moving from the last day back to the first starts the next cycle.
@@ -841,6 +850,7 @@ function viewSettings() {
     <p class="muted small">5-week blocks: RIR 3 → 2 → 1 → 0–1, then a deload week. Weeks advance as you complete each program rotation.</p>
     <p>Currently: <b>${currentWeek().label}</b></p>
     <button class="btn sm" data-act="new-block">Start a new block (back to week 1)</button>`}
+    <label class="check-item inline mt"><input type="checkbox" data-field="rotate" ${state.settings.rotate === false ? '' : 'checked'}><span>Rotate accessory exercises every new block (main lifts stay the same)</span></label>
     <div class="eyebrow mt">Units</div>
     <div class="chips">${['lb', 'kg'].map(u => `<button class="chip-btn ${unit() === u ? 'on' : ''}" data-act="unit" data-u="${u}">${u}</button>`).join('')}</div>
   </section>
@@ -1748,7 +1758,7 @@ const actions = {
   'equip-all': () => { profile().equip = Object.keys(EQUIPMENT); ui.preview = null; save(); render(); },
   'equip-none': () => { profile().equip = []; ui.preview = null; save(); render(); },
   restday: el => { const d = +el.dataset.d, r = state.settings.restDays; state.settings.restDays = r.includes(d) ? r.filter(x => x !== d) : [...r, d]; save(); render(); },
-  'new-block': () => { if (confirm('Start a new 5-week block at week 1?')) { state.settings.mesoStart = programSessions(state.settings.activeProgram).length; save(); render(); } },
+  'new-block': () => { if (confirm('Start a new 5-week block at week 1?')) { state.settings.mesoStart = programSessions(state.settings.activeProgram).length; state.settings.blockBump = (state.settings.blockBump || 0) + 1; ui.preview = null; save(); render(); } },
   unit: el => { state.settings.unit = el.dataset.u; save(); render(); },
   sync: async () => { try { await syncNow(); ui.preview = null; render(); toast('Synced.'); } catch (e) { render(); } },
   'gist-clear': () => { if (confirm('Remove the token from this device? Your Gist is not deleted.')) { localStorage.removeItem('liftapp.gist'); render(); } },
@@ -1809,7 +1819,8 @@ document.addEventListener('change', e => {
     const eq = profile().equip, id = el.dataset.id;
     profile().equip = el.checked ? [...new Set([...eq, id])] : eq.filter(x => x !== id);
     ui.preview = null; save();
-  } else if (f === 'program-select') { state.settings.activeProgram = el.value; ui.editDay = null; ui.preview = null; save(); render(); }
+  } else if (f === 'rotate') { state.settings.rotate = el.checked; ui.preview = null; save(); render(); }
+  else if (f === 'program-select') { state.settings.activeProgram = el.value; ui.editDay = null; ui.preview = null; save(); render(); }
   else if (f === 'cycle-select') { state.cycleIdx = state.cycleIdx || {}; state.cycleIdx[program().id] = +el.value; ui.preview = null; save(); render(); }
   else if (f === 'day-focus') { program().days[+el.dataset.i].focus = el.value; save(); render(); }
   else if (f === 'progress-ex') { ui.progressEx = el.value; render(); }

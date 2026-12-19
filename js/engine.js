@@ -85,6 +85,30 @@ export function resolveSlots(slots, lib, ctx) {
   });
 }
 
+
+// Rotate accessory exercises each training block so the program doesn't go stale.
+// The first `anchors` slots of a day (main lifts) never change, nor does a slot marked keep.
+// Each other slot cycles through its original plus close substitutes (same unit, muscle match 70%+),
+// so block 0 is the program as written and later blocks bring in fresh movements.
+export function rotateSlots(slots, lib, ctx, block, anchors = 2) {
+  if (!block) return slots;
+  const used = new Set(slots.map(s => s.ex));
+  return slots.map((slot, i) => {
+    if (i < anchors || slot.keep || !lib[slot.ex]) return slot;
+    const base = lib[slot.ex];
+    const alts = substitutes(slot.ex, lib, ctx, used, 8)
+      .filter(r => r.sim >= 0.7 && quality(r.ex) >= quality(base) - 0.1 && (r.ex.unit || null) === (base.unit || null))
+      .map(r => r.ex.id)
+      .slice(0, 4);
+    if (!alts.length) return slot;
+    const pool = [slot.ex, ...alts];
+    const pick = pool[(block + i) % pool.length];
+    if (pick === slot.ex) return slot;
+    used.add(pick);
+    return { ...slot, ex: pick };
+  });
+}
+
 // ---------- volume & ratings ----------
 export function muscleSets(slots, lib, setKey = 'sets') {
   const out = {};
