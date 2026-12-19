@@ -22,7 +22,7 @@ export const EQUIPMENT = {
   chest_press_machine: 'Chest Press Machine', shoulder_press_machine: 'Shoulder Press Machine',
   lateral_raise_machine: 'Lateral Raise Machine', lat_pulldown: 'Lat Pulldown',
   cable_row: 'Seated Cable Row', chest_supported_row: 'Chest-Supported Row Machine',
-  preacher: 'Preacher Bench', calf_machine: 'Calf Raise Machine', seated_calf_machine: 'Seated Calf Raise Machine', preacher_machine: 'Preacher Curl Machine', donkey_calf_machine: 'Donkey Calf Raise Machine', tib_machine: 'Tibialis Raise Machine', hip_thrust_machine: 'Hip Thrust Machine (Plate-Loaded)', kickback_machine: 'Glute Kickback Machine', rotary_torso: 'Rotary Torso Machine', belt_squat: 'Belt Squat', back_extension: '45° Back Extension',
+  preacher: 'Preacher Bench', calf_machine: 'Calf Raise Machine', seated_calf_machine: 'Seated Calf Raise Machine', preacher_machine: 'Preacher Curl Machine', donkey_calf_machine: 'Donkey Calf Raise Machine', tib_machine: 'Tibialis Raise Machine', hip_thrust_machine: 'Hip Thrust Machine (Plate-Loaded)', kickback_machine: 'Glute Kickback Machine', rotary_torso: 'Rotary Torso Machine', belt_squat: 'Belt Squat', triceps_machine: 'Triceps Extension Machine', back_extension: '45° Back Extension',
   hip_adductor: 'Hip Adductor Machine', hip_abductor: 'Hip Abductor Machine', assisted_pullup: 'Assisted Pull-up Machine',
   band: 'Resistance Bands', ab_machine: 'Ab Crunch Machine', iso_lateral: 'Iso-Lateral Plate-Loaded Machines (Hammer Strength)',
 };
@@ -81,6 +81,7 @@ export const EXERCISES = [
   X('ez_skull', 'EZ-Bar Skull Crusher', 'triceps_overhead', { triceps: 1 }, ['ez_bar', 'bench'], 4, 3, false, 5),
   X('rope_pushdown', 'Rope Pushdown', 'triceps_pushdown', { triceps: 1 }, ['cable'], 2, 5, false, 5),
   X('bar_pushdown', 'Straight-Bar Pushdown', 'triceps_pushdown', { triceps: 1 }, ['cable'], 2, 5, false, 5),
+  X('machine_tri_ext', 'Seated Triceps Extension Machine', 'triceps_pushdown', { triceps: 1 }, ['triceps_machine'], 3, 5, false, 5),
   X('band_pushdown', 'Band Pushdown', 'triceps_pushdown', { triceps: 1 }, ['band'], 1, 4, false, 0),
   X('close_grip_bench', 'Close-Grip Bench Press', 'triceps_press', { triceps: 1, chest: 0.5, front_delts: 0.25 }, ['barbell', 'bench', 'rack'], 3, 3, true),
   X('jm_press', 'Smith Machine JM Press', 'triceps_press', { triceps: 1, chest: 0.25 }, ['smith', 'bench'], 4, 4, true),
