@@ -15,6 +15,8 @@ export const FOCUS_LABEL = { push: 'Push', pull: 'Pull', legs: 'Legs', upper: 'U
 const SMALL = new Set(['tibialis', 'side_delts', 'rear_delts', 'biceps', 'triceps', 'calves', 'abs', 'traps', 'forearms', 'adductors', 'front_delts']);
 export const sessionTarget = m => (m === 'front_delts' ? [3, 9] : SMALL.has(m) ? [4, 9] : [6, 11]);
 export const weeklyTarget = m => (SMALL.has(m) ? [8, 18] : [12, 22]);
+// Muscles counted but not held to a weekly range (they get most of their work from other lifts).
+export const NO_WEEKLY_TARGET = new Set(['lower_back', 'tibialis']);
 
 // ---------- library ----------
 export function library(custom = {}) {
@@ -109,6 +111,34 @@ export function rotateSlots(slots, lib, ctx, block, anchors = 2) {
   });
 }
 
+// Add or remove sets by muscle, e.g. { chest: 1, triceps: -1 }. Picks the exercise that suits the
+// change best: extra sets go to a low-fatigue exercise outside a superset, cuts come off the one with
+// the most sets. `tag` records the change on the slot so the screen can say why.
+export function adjustSets(slots, lib, byMuscle, tag = 'adj') {
+  const out = slots.map(s => ({ ...s }));
+  for (const [m, n] of Object.entries(byMuscle || {})) {
+    for (let k = 0; k < Math.abs(n); k++) {
+      const up = n > 0;
+      const c = out
+        .map((s, i) => ({ s, i, ex: lib[s.ex] }))
+        .filter(({ s, ex }) => ex && !s.missing && (ex.muscles[m] || 0) >= 1 && (up ? s.sets < 6 : s.sets > 1))
+        .sort((a, b) => (!!a.s.group - !!b.s.group) || (up ? b.ex.sfr - a.ex.sfr || a.s.sets - b.s.sets : b.s.sets - a.s.sets || b.i - a.i));
+      if (!c.length) break;
+      const s = c[0].s;
+      s.sets += up ? 1 : -1;
+      s[tag] = (s[tag] || 0) + (up ? 1 : -1);
+    }
+  }
+  return out;
+}
+
+// Muscles an exercise list trains directly, with the number of sets, most sets first.
+export function directMuscles(slots, lib, setsOf = s => s.sets) {
+  const out = {};
+  for (const s of slots) for (const [m, w] of Object.entries(lib[s.ex]?.muscles || {})) if (w >= 1 && !s.missing) out[m] = (out[m] || 0) + setsOf(s);
+  return Object.entries(out).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+}
+
 // ---------- volume & ratings ----------
 export function muscleSets(slots, lib, setKey = 'sets') {
   const out = {};
@@ -184,9 +214,9 @@ export function rateWeek(days, lib, scale = 1) {
     for (const m in s) total[m] = (total[m] || 0) + s[m] * scale;
   }
   const rows = Object.keys(MUSCLES)
-    .filter(m => !['forearms', 'lower_back', 'tibialis'].includes(m))
+    .filter(m => !NO_WEEKLY_TARGET.has(m))
     .map(m => ({ m, sets: +(total[m] || 0).toFixed(1), target: weeklyTarget(m), score: bandScore(total[m] || 0, weeklyTarget(m)) }));
-  const majors = rows.filter(r => !['abs', 'adductors', 'traps', 'front_delts'].includes(r.m));
+  const majors = rows.filter(r => !['abs', 'adductors', 'traps', 'front_delts', 'forearms'].includes(r.m));
   const score = Math.round((majors.reduce((a, r) => a + r.score, 0) / majors.length) * 100);
   return { rows, score, grade: grade(score) };
 }
@@ -307,34 +337,148 @@ export const fmtRange = ([lo, hi]) => (lo === hi ? `${lo}` : `${lo}–${hi}`);
 export const roundTo = (w, step) => (step ? Math.round(w / step) * step : w);
 export const e1rm = (w, r) => (w && r ? w * (1 + r / 30) : 0);
 
-// history: array of past performances of this exercise, newest first: [{ sets: [{w, r}] }]
-export function suggest(ex, slot, history, week) {
+// Reps in reserve a week calls for, as a number: '3' -> 3, '0-1' -> 0.5, 'RPE 8' -> 2. Null if it doesn't say.
+export function rirTarget(week) {
+  if (!week) return null;
+  const mid = (a, b) => (b == null ? +a : (+a + +b) / 2);
+  const n = String.raw`(\d+(?:\.\d+)?)(?:\s*[-–→]+\s*(\d+(?:\.\d+)?))?`;
+  let m = week.rir != null && String(week.rir).match(new RegExp(n));
+  if (m) return mid(m[1], m[2]);
+  const e = week.effort || '';
+  if ((m = e.match(new RegExp(`RIR\\s*${n}`, 'i')) || e.match(new RegExp(`${n}\\s*RIR`, 'i')))) return mid(m[1], m[2]);
+  if ((m = e.match(new RegExp(`RPE\\s*${n}`, 'i')))) return Math.max(0, 10 - mid(m[1], m[2]));
+  return null;
+}
+const fmtRir = v => (v === 0.5 ? '0–1' : `${+v.toFixed(1)}`);
+
+// Sessions saved before deloads were recorded: a built-in deload plans half the sets of every
+// exercise, so a workout where nearly all of them have exactly half is one.
+export function isDeloadSession(session) {
+  if (session.deload != null) return session.deload;
+  const rows = session.slots.map(sl => [sl.sets, sl.log.filter(x => !x.sub && !x.warm).length]).filter(([plan]) => plan >= 2);
+  return rows.length >= 3 && rows.filter(([plan, did]) => did === Math.ceil(plan / 2)).length >= rows.length * 0.8;
+}
+
+// history: array of past performances of this exercise, newest first:
+//   [{ sets: [{w, r, rir?}], deload?: true, target?: planned RIR that day }]
+// Deload sessions are never the starting point: the week after a deload picks up from the last hard one.
+// When RIR is known (logged, or the plan for that day), reps to failure = reps + RIR, and the target is
+// whatever leaves this week's RIR. Without it, this is plain double progression.
+// opts.hold: no weight increase (the exercise hurt last time).
+export function suggest(ex, slot, history, week, { hold = false, unit = 'lb' } = {}) {
   const [lo, hi] = slot.reps;
   // Programs with their own cycles set deload volume per slot, so only the built-in block halves sets.
   const sets = week?.deload && !week.custom ? Math.max(1, Math.ceil(slot.sets / 2)) : slot.sets;
   const u = repUnit(ex);
-  const last = history[0];
-  if (!last || !last.sets.length) {
+  const inc = ex.inc ?? 5;
+  const at = history.findIndex(h => !h.deload);
+  const last = history[at < 0 ? 0 : at];
+  const work = (last?.sets || []).filter(s => s.r);
+  if (!work.length) {
     return { sets, weight: null, reps: lo, note: u === 'reps' ? `First time: pick a load you can lift for ${hi} reps, ${week?.effort ? 'at ' + week.effort : `stopping ${week?.rir || 2} reps short of failure`}.` : `First time: pick a load you can hold for about ${lo} ${u}.` };
   }
-  const work = last.sets.filter(s => s.w != null && s.r);
-  if (!work.length) return { sets, weight: null, reps: lo, note: 'No logged weight last time.' };
-  const topW = Math.max(...work.map(s => s.w));
-  const atTop = work.filter(s => s.w === topW);
-  const minReps = Math.min(...atTop.map(s => s.r));
-  const inc = ex.inc ?? 5;
+
+  const topW = Math.max(0, ...work.map(s => s.w || 0));
+  const top = topW ? work.filter(s => s.w === topW) : work;
+  const minReps = Math.min(...top.map(s => s.r));
+  const w = x => `${+x.toFixed(2)} ${unit}`;
+  const lastText = `Last: ${topW ? `${+topW.toFixed(2)} × ` : ''}${top.map(s => s.r).join('/')}.`;
 
   if (week?.deload) {
-    return { sets, weight: topW ? roundTo(topW * 0.9, inc || 1) : null, reps: lo, note: week.custom ? 'Deload: about 90% load, easy reps, no intensity techniques.' : 'Deload: half the sets, about 90% load, easy reps.' };
+    const rule = week.custom ? 'easy reps, no intensity techniques' : 'half the sets, easy reps';
+    return { sets, weight: topW ? roundTo(topW * 0.9, inc || 1) : null, reps: lo, note: topW ? `Deload: ${rule}, about 90% of ${w(topW)}.` : `Deload: ${rule}.` };
   }
-  if (minReps >= hi && inc) {
-    return { sets, weight: topW + inc, reps: lo, note: `Hit ${hi}+ ${u} on every set last time. Add ${inc} lb.` };
+
+  // Effort: this week's target, and what each set last time had left.
+  const now = rirTarget(week);
+  const planned = last.target ?? (at > 0 && now != null && !week?.custom ? 0.5 : null); // the week before a deload is 0–1 RIR
+  const left = top.map(s => s.rir ?? planned);
+  const known = u === 'reps' && left.every(x => x != null);
+  const goal = now ?? (known ? planned ?? Math.min(...left) : null);
+  // Reps to failure at topW, averaged over the sets so one tired last set doesn't drag every target down.
+  const cap = known ? top.reduce((n, s, i) => n + s.r + left[i], 0) / top.length : minReps;
+  // Same effort as last time: push one more rep. A new effort target already moves the reps.
+  const same = !known || planned == null || goal === planned;
+  const want = known ? Math.round(cap - goal) + (same ? 1 : 0) : minReps + 1;
+  const effort = known ? ` at ${fmtRir(goal)} RIR` : '';
+  const repsWith = load => 30 * ((topW * (1 + cap / 30)) / load - 1) - (known ? goal : 0);
+
+  if (!topW || !inc) {
+    const cue = topW ? ` at ${w(topW)}` : '';
+    return { sets, weight: topW || null, reps: Math.max(1, Math.min(hi + 5, want)), note: `${lastText} Aim for ${Math.max(1, Math.min(hi + 5, want))}+ ${u}${cue}${effort}.` };
   }
-  if (!inc) {
-    return { sets, weight: topW || null, reps: Math.min(hi + 5, minReps + 1), note: `Beat last time: aim for ${minReps + 1}+ ${u}.` };
+
+  const earned = minReps >= hi || (known && want > hi);
+  if (earned && hold) return { sets, weight: topW, reps: Math.min(hi, Math.max(lo, want)), note: `${lastText} It hurt last time, so hold the weight.` };
+  if (earned && top.length === 1 && work.length > 1 && minReps < hi + 2) {
+    return { sets, weight: topW, reps: lo, note: `${lastText} That was your top set only. Do every set at ${w(topW)} before adding weight.` };
   }
-  const target = Math.min(hi, minReps + 1);
-  return { sets, weight: topW, reps: target, note: `Same load, aim for ${target} ${u} (last: ${atTop.map(s => s.r).join('/')}).` };
+  if (earned) {
+    let next = topW + inc;
+    // Logged reps in reserve can show room for more than one jump.
+    if (top.some(s => s.rir != null)) for (let k = 0; k < 2 && repsWith(next) > hi; k++) next += inc;
+    const r = repsWith(next);
+    if (u !== 'reps' || !known) return { sets, weight: next, reps: lo, note: `${lastText} Go up to ${w(next)}.` };
+    if (r >= lo - 1 || minReps >= hi + 3) {
+      const reps = r >= lo - 1 ? Math.max(lo, Math.min(hi, Math.round(r))) : Math.max(1, Math.round(r));
+      return { sets, weight: next, reps, note: `${lastText} Go up to ${w(next)}, aim for ${reps}${effort}.` };
+    }
+    const reps = Math.max(lo, want);
+    return { sets, weight: topW, reps, note: `${lastText} The jump to ${w(next)} is a big one, so stay here and aim for ${reps}${effort}.` };
+  }
+  if (known && want < lo) {
+    // Not enough reps left at this load for the range (usually the first week of a block): ease the load.
+    const need = (topW * (1 + cap / 30)) / (1 + (lo + goal) / 30);
+    const drop = Math.round((topW - need) / inc);
+    const load = topW - drop * inc;
+    if (drop > 0 && load > 0) return { sets, weight: load, reps: lo, note: `${lastText} Drop to ${w(load)} for ${lo}${effort}, then build back up.` };
+    return { sets, weight: topW, reps: Math.max(1, want), note: `${lastText} Same load, aim for ${Math.max(1, want)}${effort}.` };
+  }
+  const target = Math.min(hi, want);
+  return { sets, weight: topW, reps: target, note: `${lastText} Same load, aim for ${target}${u === 'reps' ? '' : ' ' + u}${effort}.` };
+}
+
+// Mid-workout check: after a set, does the rest of the exercise need a different load?
+// Returns a new weight, or null when the set landed within a rep of the plan.
+export function nextSetLoad(ex, { w, r, rir }, planReps, goal, hold = false) {
+  const inc = ex.inc ?? 5;
+  if (!w || !r || rir == null || goal == null || !inc) return null;
+  const off = r + rir - (planReps + goal);
+  if (Math.abs(off) < 2 || (off > 0 && hold)) return null;
+  const ideal = (w * (1 + (r + rir) / 30)) / (1 + (planReps + goal) / 30);
+  const k = Math.max(-2, Math.min(2, Math.round((ideal - w) / inc)));
+  return k && w + k * inc > 0 ? w + k * inc : null;
+}
+
+// ---------- plate math ----------
+// What the bar, sled or machine weighs before plates, by equipment. Editable per exercise in the app.
+const PLATE_LOADED = { barbell: 45, ez_bar: 25, smith: 0, iso_lateral: 0, hack_squat: 0, pendulum: 0, leg_press: 0, belt_squat: 0, hip_thrust_machine: 0, seated_calf_machine: 0 };
+export const plateBase = (ex, unit = 'lb') => {
+  const q = ex?.equip.find(e => e in PLATE_LOADED);
+  if (!q) return null;
+  return unit === 'kg' ? (q === 'barbell' ? 20 : q === 'ez_bar' ? 10 : 0) : PLATE_LOADED[q];
+};
+export const PLATES = { lb: [45, 35, 25, 10, 5, 2.5], kg: [25, 20, 15, 10, 5, 2.5, 1.25] };
+
+// Fewest plates per side for a total. If it can't be loaded exactly, `plates` is the closest load
+// under it and `over` the closest above.
+export function platesFor(total, base, sides, sizes) {
+  const U = 4; // quarter-pound steps
+  const per = (total - base) / sides;
+  if (!sizes.length || per < 0) return null;
+  const max = Math.round((per + Math.max(...sizes)) * U);
+  const best = new Array(max + 1).fill(null); best[0] = [];
+  const desc = [...sizes].sort((a, b) => b - a);
+  for (let t = 1; t <= max; t++) for (const p of desc) {
+    const prev = best[t - p * U];
+    if (prev && (!best[t] || prev.length + 1 < best[t].length)) best[t] = [...prev, p].sort((a, b) => b - a);
+  }
+  let t = Math.floor(per * U + 1e-6);
+  while (!best[t]) t--;
+  const exact = Math.abs(t - per * U) < 1e-6;
+  let o = Math.ceil(per * U - 1e-6);
+  while (o <= max && !best[o]) o++;
+  return { plates: best[t], loaded: base + (t / U) * sides, exact, over: exact ? null : base + (o / U) * sides };
 }
 
 export function warmups(ex, weight) {

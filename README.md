@@ -11,8 +11,15 @@ A workout app for iPhone that you add to your Home Screen. It runs entirely in t
 - **Rest times:** tap the rest time on any exercise during a workout to change it. By default the change is saved to that program day for future workouts.
 - **Warm-up sets:** tap a set number → *Warm-up set*, or tap **+ Warm-up**. Warm-ups are shown as W and are left out of set counts, ratings, PRs and load suggestions.
 - **Logging:** log weight and reps for each set. The app suggests your next load with double progression, calculates warm-up sets, and runs a rest timer. The screen stays awake during a workout.
-- **Training blocks:** 5 weeks: RIR 3 → 2 → 1 → 0–1, then a deload.
-- **Progress:** estimated 1RM trend for each lift, workout history, and PR detection.
+- **Reps in reserve (RIR):** check off a set and tap how many reps you had left. The next loads are worked out from reps + RIR against the week's target. If a set was much easier or harder than planned, the app offers a new weight for the sets left. Turn it off in Setup → Training.
+- **Training blocks:** 5 weeks: RIR 3 → 2 → 1 → 0–1, then a deload. Deloads are left out of load suggestions and 1RM estimates, so the next block starts from your last hard week.
+- **Recovery check-ins:** before a workout, mark what is still sore (one set comes off that muscle today). After it, rate pump and sets per muscle, which adds or cuts a set the next time that day comes up. Changes last for the block, never go past the top of the weekly range, and can be undone under Program. Mark joint pain and that exercise holds its weight and shows a reminder.
+- **Weekly sets:** Progress shows the sets you did per muscle against the weekly range, week by week, with your priority muscles first.
+- **Notes:** a note on an exercise (seat height, grip) shows every time you do it. Each workout can have its own note.
+- **Past workouts:** tap one under Progress to fix sets, date or notes, add or change exercises, or mark it as a deload.
+- **Body:** log weight and waist. The chart follows a 7-day average.
+- **Plate calculator:** plates per side for the bar or machine, the closest loadable weight, and the warm-ups. Bar or machine weight is remembered for each exercise.
+- **Progress:** estimated 1RM trend for each lift and PR detection.
 
 ## Setup
 1. GitHub repo → **Settings → Pages** → Source: *Deploy from a branch*, Branch: `main` / `(root)` → Save.

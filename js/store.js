@@ -29,6 +29,11 @@ function defaults() {
     sessions: [], // completed workouts, newest last
     active: null, // in-progress workout
     deleted: [], // ids of deleted sessions (so sync doesn't resurrect them)
+    exNotes: {}, // exercise id -> { text, at }: seat height, grip, anything to see every time
+    body: {}, // date -> { w, waist, at }
+    volAdj: {}, // program day id -> { block, m: { muscle: extra or fewer sets } }, from the recovery check-in
+    pain: {}, // exercise id -> date it was marked as hurting a joint
+    sore: null, // today's answers: { date, m: { muscle: 'fresh' | 'healed' | 'sore' } }
   };
 }
 
@@ -142,6 +147,13 @@ export async function pullGist() {
   return true;
 }
 
+// Per key, keep whichever copy was written last. Cleared entries stay as empty stamps so they don't come back.
+function mergeByAt(a = {}, b = {}) {
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b)) if (!out[k] || (v.at || 0) >= (out[k].at || 0)) out[k] = v;
+  return out;
+}
+
 function merge(remote) {
   const deleted = new Set([...(state.deleted || []), ...(remote.deleted || [])]);
   const byId = new Map();
@@ -159,6 +171,8 @@ function merge(remote) {
     customExercises: { ...(remote.customExercises || {}), ...state.customExercises, ...(newer.customExercises || {}) },
     sessions,
     deleted: [...deleted],
+    exNotes: mergeByAt(remote.exNotes, state.exNotes),
+    body: mergeByAt(remote.body, state.body),
     active,
   };
 }

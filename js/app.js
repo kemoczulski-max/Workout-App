@@ -4,7 +4,7 @@ import { DEFAULT_PROGRAM } from './programs.js';
 import { state, save, uid, todayISO, gist, setGist, syncNow, onSync, syncStatus, replaceState, resetAll, dropbox, setDropbox, clearDropbox, connectDropbox, finishDropboxCode, saveToDropbox } from './store.js';
 
 // Which version is running, shown in Setup. Bump together with CACHE in sw.js on every release.
-const appVersion = 'v38';
+const appVersion = 'v39';
 
 // ================= helpers =================
 const $ = sel => document.querySelector(sel);
@@ -19,12 +19,12 @@ const gradeClass = g => (g.startsWith('A') ? 'g-a' : g.startsWith('B') ? 'g-b' :
 const focusMuscles = day => day.muscles?.length ? day.muscles : E.FOCUS[day.focus] || null;
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-function toast(msg) {
+function toast(msg, ms = 2200) {
   const t = $('#toast');
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => t.classList.remove('show'), 2200);
+  toast._t = setTimeout(() => t.classList.remove('show'), ms);
 }
 
 function programSessions(pid) { return state.sessions.filter(s => s.programId === pid); }
@@ -77,7 +77,9 @@ function migrateCalendar() {
   if (changed) save();
 }
 
-function currentWeek(pid = state.settings.activeProgram) {
+// Workouts from Build have no program of their own (pid null), so they follow the active program's week.
+function currentWeek(pid) {
+  pid = pid || state.settings.activeProgram;
   const p = program(pid);
   if (!p) return E.mesoWeek(0, 1);
   if (p.cycles?.length) {
@@ -90,16 +92,29 @@ function currentWeek(pid = state.settings.activeProgram) {
   return E.mesoWeek(Math.max(0, n), E.trainingDays(p).length || 1);
 }
 const effortText = week => week.effort || `RIR ${week.rir}`;
-// Which training block the program is in; accessories rotate each block (settings.rotate, on by default).
-function blockNo(pid = state.settings.activeProgram) {
-  if (state.settings.rotate === false) return 0;
+// Which training block the program is in, counted from where the current one began.
+function blockIndex(pid = state.settings.activeProgram) {
   const p = program(pid);
   if (!p) return 0;
   if (p.cycles?.length) return Math.floor((state.cycleIdx?.[p.id] || 0) / p.cycles.length);
   const per = (E.trainingDays(p).length || 1) * E.MESO.length;
-  return Math.floor(programSessions(pid).length / per) + (state.settings.blockBump || 0);
+  return Math.floor(Math.max(0, programSessions(p.id).length - (state.settings.mesoStart || 0)) / per) + (state.settings.blockBump || 0);
 }
-const daySlots = (day, week) => E.rotateSlots((day.slots || []).map(s => E.slotFor(s, week.idx)), lib(), ctx(), blockNo());
+// Accessories rotate each block (settings.rotate, on by default).
+const blockNo = () => (state.settings.rotate === false ? 0 : blockIndex());
+
+// A program day as it should be trained now: this cycle's version, this block's accessories, and the
+// sets added or cut by recovery check-ins. Check-in changes last for the block and skip deloads.
+const adjKey = (pid, dayId) => `${pid}/${dayId}`;
+function dayAdj(day, week) {
+  const adj = state.volAdj?.[adjKey(program().id, day.id)];
+  return adj && !week.deload && checkinOn() && adj.block === blockIndex() ? adj.m : null;
+}
+function daySlots(day, week) {
+  const slots = E.rotateSlots((day.slots || []).map(s => E.slotFor(s, week.idx)), lib(), ctx(), blockNo());
+  const m = dayAdj(day, week);
+  return m ? E.adjustSets(slots, lib(), m) : slots;
+}
 const nextIdx = (p, i) => (i + 1) % p.days.length;
 
 // Advance the rotation past day i; moving from the last day back to the first starts the next cycle.
@@ -112,13 +127,15 @@ function advanceRotation(p, i) {
   }
 }
 
+const doneWork = sl => sl.log.filter(x => x.done && !x.sub && !x.warm).length;
+
 function history(exId) {
   const out = [];
   for (let i = state.sessions.length - 1; i >= 0; i--) {
     const s = state.sessions[i];
     for (const sl of s.slots) if (sl.ex === exId) {
-      const sets = sl.log.filter(x => x.done && x.r && !x.sub && !x.warm).map(x => ({ w: x.w === '' || x.w == null ? null : +x.w, r: +x.r }));
-      if (sets.length) out.push({ date: s.date, sets });
+      const sets = sl.log.filter(x => x.done && x.r && !x.sub && !x.warm).map(x => ({ w: x.w === '' || x.w == null ? null : +x.w, r: +x.r, ...(x.rir != null && { rir: +x.rir }) }));
+      if (sets.length) out.push({ date: s.date, sets, ...(E.isDeloadSession(s) && { deload: true }), ...(s.rir != null && { target: s.rir }) });
     }
   }
   return out;
@@ -132,12 +149,15 @@ function liftStats(exId) {
   const hist = history(exId);
   const today = [];
   if (state.active) for (const sl of state.active.slots) if (sl.ex === exId) today.push(...sl.log.filter(x => x.done && x.w && x.r && !x.sub && !x.warm).map(x => ({ w: +x.w, r: +x.r })));
-  const lastSets = today.length ? today : hist[0]?.sets || [];
+  // A deload is light on purpose, so it doesn't set the 1RM estimate.
+  const useToday = today.length > 0 && !state.active.deload;
+  const lastHard = hist.find(h => !h.deload) || hist[0];
+  const lastSets = useToday ? today : lastHard?.sets || [];
   const top = bestSet(lastSets);
   const allTop = [lastSets, ...hist.map(h => h.sets)].map(bestSet).filter(Boolean).reduce((b, x) => (!b || E.e1rm(x.w, x.r) > E.e1rm(b.w, b.r) ? x : b), null);
   return {
     hist, today,
-    e1rm: top ? E.e1rm(top.w, top.r) : 0, from: top, fromDate: today.length ? 'today' : hist[0]?.date,
+    e1rm: top ? E.e1rm(top.w, top.r) : 0, from: top, fromDate: useToday ? 'today' : lastHard?.date,
     best: allTop ? E.e1rm(allTop.w, allTop.r) : 0, bestFrom: allTop,
   };
 }
@@ -159,6 +179,110 @@ const videoLinks = name => [
   ['Athlean-X', `https://www.youtube.com/results?search_query=${encodeURIComponent(name + ' Athlean-X')}`],
 ];
 
+// ================= RIR, recovery check-in, notes, body, weekly sets =================
+const rirOn = ex => state.settings.logRir !== false && E.repUnit(ex) === 'reps';
+function checkinOn() { return state.settings.checkin !== false; }
+const priority = () => state.settings.priority || [];
+const exNote = id => state.exNotes?.[id]?.text || '';
+const rirText = v => (v >= 5 ? '5+' : `${v}`);
+// These techniques are taken to failure by definition, so the set is logged at 0 RIR.
+const TO_FAILURE = new Set(['drop', 'mech', 'rp', 'partials', 'failure']);
+const seg = (act, m, opts, val, extra = '') => `<div class="seg" role="group">${opts.map(([v, l]) => `<button data-act="${act}" data-m="${m}" data-v="${v}" ${extra} class="${val === v ? 'on' : ''}" aria-pressed="${val === v}">${l}</button>`).join('')}</div>`;
+
+// Soreness going into today's workout. "Still sore" takes one set off that muscle, today only.
+const soreMap = () => (state.sore?.date === todayISO() ? state.sore.m : {});
+function withSore(slots, week) {
+  const cut = checkinOn() && !week.deload ? Object.entries(soreMap()).filter(([, v]) => v === 'sore').map(([m]) => [m, -1]) : [];
+  return cut.length ? E.adjustSets(slots, lib(), Object.fromEntries(cut), 'soreAdj') : slots;
+}
+// Ask only about muscles in today's workout that were also trained in the last 6 days.
+function soreCard(slots, week) {
+  if (!checkinOn() || week.deload) return '';
+  const L = lib(), since = isoShift(todayISO(), -6), hit = new Set();
+  state.sessions.filter(s => s.date >= since && s.date < todayISO()).forEach(s => E.directMuscles(s.slots, L, doneWork).forEach(([m]) => hit.add(m)));
+  const ask = E.directMuscles(slots, L).map(([m]) => m).filter(m => hit.has(m)).slice(0, 5);
+  if (!ask.length) return '';
+  return `<section class="card">
+    <div class="card-head"><h2>Sore from last time?</h2><span class="muted small">Optional</span></div>
+    ${ask.map(m => `<div class="ask-row"><span>${MUSCLES[m]}</span>${seg('sore', m, [['fresh', 'Fresh'], ['healed', 'Just healed'], ['sore', 'Still sore']], soreMap()[m])}</div>`).join('')}
+    <p class="muted small">Still sore takes one set off that muscle today.</p>
+  </section>`;
+}
+
+// After a workout: how each muscle's work felt decides its sets the next time this day comes up.
+function setChange(m, { pump, vol } = {}, soreness, plannedWeek) {
+  let d = 0;
+  if (vol === 'much') d = -1;
+  else if (vol === 'easy') d = 1;
+  else if (vol === 'right' && (pump === 'low' || (priority().includes(m) && soreness === 'fresh'))) d = 1;
+  if (d > 0 && soreness === 'sore') d = 0;
+  if (d > 0 && plannedWeek + 1 > E.weeklyTarget(m)[1]) return { d: 0, full: true };
+  return { d };
+}
+function saveCheckin(sh) {
+  const s = state.sessions.find(x => x.id === sh.id);
+  const answered = Object.values(sh.fb).some(x => x.pump || x.vol);
+  if (!s || (!answered && !sh.pain.length)) return '';
+  s.checkin = { felt: sh.fb, pain: sh.pain, sore: sh.sore };
+  s.updatedAt = Date.now();
+  state.pain = state.pain || {};
+  sh.exs.forEach(id => { if (sh.pain.includes(id)) state.pain[id] = s.date; else delete state.pain[id]; });
+  let msg = 'Check-in saved.';
+  const p = state.programs[s.programId];
+  const day = p?.days.find(d => d.id === s.dayId);
+  if (answered && day && checkinOn() && !s.deload) {
+    const next = E.cyclesOf(p)[(s.week ?? 0) + 1];
+    if (!next || next.deload) msg = 'Saved. Next week is a deload, so sets start fresh after it.';
+    else {
+      const week = { ...next, idx: (s.week ?? 0) + 1, custom: !!p.cycles?.length };
+      const scale = hasRestDays(p) ? 7 / p.days.length : 1;
+      const planned = Object.fromEntries(E.rateWeek(p.days.map(d => E.resolveSlots(daySlots(d, week), lib(), ctx())), lib(), scale).rows.map(r => [r.m, r.sets]));
+      const key = adjKey(p.id, day.id), block = blockIndex(p.id);
+      const old = state.volAdj?.[key];
+      const m = old?.block === block ? { ...old.m } : {};
+      const said = [], full = [];
+      for (const [k, v] of Object.entries(sh.fb)) {
+        const r = setChange(k, v, sh.sore[k], planned[k] || 0);
+        if (r.full) full.push(MUSCLES[k]);
+        const n = Math.max(-3, Math.min(3, (m[k] || 0) + r.d));
+        if (n !== (m[k] || 0)) said.push(`${MUSCLES[k]} ${r.d > 0 ? '+1' : '−1'} set`);
+        if (n) m[k] = n; else delete m[k];
+      }
+      state.volAdj = { ...state.volAdj, [key]: { block, m } };
+      msg = said.length ? `Next ${day.name}: ${said.join(', ')}.` : full.length ? `${full.join(', ')} already at the top of the weekly range. No sets added.` : `Saved. Next ${day.name} stays the same.`;
+    }
+  }
+  ui.preview = null;
+  save();
+  return msg;
+}
+
+// Hard sets actually done per muscle in the 7 days ending 7k days ago.
+function setsDone(k = 0) {
+  const from = isoShift(todayISO(), -7 * k - 6), to = isoShift(todayISO(), -7 * k);
+  const L = lib(), total = {};
+  state.sessions.filter(s => s.date >= from && s.date <= to).forEach(s => { const x = E.muscleSets(s.slots, L, doneWork); for (const m in x) total[m] = (total[m] || 0) + x[m]; });
+  const rows = Object.keys(MUSCLES).filter(m => !E.NO_WEEKLY_TARGET.has(m) || total[m]).map(m => ({ m, sets: +(total[m] || 0).toFixed(1), target: E.NO_WEEKLY_TARGET.has(m) ? null : E.weeklyTarget(m) }));
+  return { from, to, rows };
+}
+const priorityFirst = rows => [...rows.filter(r => priority().includes(r.m)), ...rows.filter(r => !priority().includes(r.m))];
+
+const lenUnit = () => (unit() === 'kg' ? 'cm' : 'in');
+// Body entries for one measure, oldest first, each with the average of the 7 days up to it.
+function bodySeries(key) {
+  const all = Object.entries(state.body || {}).filter(([, v]) => v[key] != null).map(([date, v]) => ({ date, t: dayNum(date), y: v[key] })).sort((a, b) => a.t - b.t);
+  return all.map(e => { const w = all.filter(x => x.t <= e.t && x.t > e.t - 7); return { ...e, avg: w.reduce((n, x) => n + x.y, 0) / w.length }; });
+}
+
+// What the plates go on for an exercise: remembered once you change it.
+function plateSetup(ex) {
+  const saved = state.settings.plates?.ex?.[ex.id];
+  return { base: saved?.base ?? E.plateBase(ex, unit()) ?? 0, sides: saved?.sides ?? 2 };
+}
+const plateSizes = () => state.settings.plates?.[unit()] || E.PLATES[unit()];
+function rememberPlates(sh) { savePlates({ ex: { ...state.settings.plates?.ex, [sh.ex]: { base: num(sh.base) || 0, sides: sh.sides } } }); }
+function savePlates(patch) { state.settings.plates = { ...state.settings.plates, ...patch }; save(); }
+
 // ================= UI state (not persisted) =================
 const ui = {
   view: 'today',
@@ -169,6 +293,12 @@ const ui = {
   progressEx: null,
   sheet: null,
   showRating: true,
+  rirAt: null, // the logged set waiting for its RIR
+  nudge: null, // { x, w, up }: suggested load change for the sets after x
+  volWeek: 0, volMuscle: null, // Progress: 7-day window and the muscle opened under it
+  bodyKey: 'w',
+  sessShown: 20,
+  draft: null, // copy of a past workout while it is being edited
 };
 
 // ================= rest timer & wake lock =================
@@ -410,6 +540,10 @@ function slotExtras(s) {
   return tech + note;
 }
 
+// Why a day has more or fewer sets than the program says.
+const setWord = n => `${n > 0 ? '+' : '−'}${Math.abs(n)} set${Math.abs(n) > 1 ? 's' : ''}`;
+const adjText = s => (s.adj ? `<div class="subbed">${setWord(s.adj)} from your check-ins</div>` : '') + (s.soreAdj ? `<div class="subbed">${setWord(s.soreAdj)} today: still sore</div>` : '');
+
 // Editable slot list used by Today preview, Build and Program editor.
 function slotList(slots, where, { editable = true } = {}) {
   const L = lib();
@@ -439,7 +573,9 @@ function slotList(slots, where, { editable = true } = {}) {
         <div class="slot-tags">${esc(PATTERNS[ex.pattern] || ex.pattern)} · ${Object.entries(ex.muscles).filter(([, w]) => w >= 1).map(([m]) => MUSCLES[m]).join(', ')}</div>
         ${slotExtras(s)}
         ${editable && s.byCycle ? '<div class="subbed">This exercise changes by cycle. Edits apply to the cycle shown.</div>' : ''}
-        ${sub}${miss}
+        ${sub}${miss}${adjText(s)}
+        ${exNote(ex.id) ? `<div class="ex-note">✎ ${esc(exNote(ex.id))}</div>` : ''}
+        ${state.pain?.[ex.id] ? `<div class="subbed warn">Hurt on ${esc(fmtDate(state.pain[ex.id]))}. Swap it, or keep it at the same weight.</div>` : ''}
       </div>
       <div class="slot-actions">
         <button class="btn sm" data-act="swap" data-where="${where}" data-i="${i}">Swap</button>
@@ -456,6 +592,7 @@ function slotList(slots, where, { editable = true } = {}) {
 
 function getSlots(where) {
   if (where === 'active') return state.active?.slots;
+  if (where === 'session') return ui.draft?.slots;
   if (where === 'preview') return ui.preview?.slots;
   if (where === 'build') return ui.build.slots;
   if (where.startsWith('day:')) return program().days[+where.slice(4)]?.slots;
@@ -511,7 +648,8 @@ function viewToday() {
   if (!E.isRestDay(day) && (!ui.preview || ui.preview.dayId !== day.id || ui.preview.profile !== state.settings.activeProfile || ui.preview.programId !== p.id || ui.preview.cycle !== week.idx)) {
     ui.preview = { dayId: day.id, programId: p.id, profile: state.settings.activeProfile, cycle: week.idx, slots: E.resolveSlots(daySlots(day, week), L, ctx()) };
   }
-  const r = E.isRestDay(day) ? null : E.rateSession(ui.preview.slots, L, focusMuscles(day));
+  const shown = E.isRestDay(day) ? null : withSore(ui.preview.slots, week);
+  const r = shown && E.rateSession(shown, L, focusMuscles(day));
   const subs = r ? ui.preview.slots.filter(s => s.subbedFrom).length : 0;
   const pos = hasRestDays(p) || p.cycles?.length ? `Day ${dayIdx + 1} of ${p.days.length}` : '';
   const tt = todayTomorrow(p, rot, doneToday);
@@ -541,9 +679,10 @@ function viewToday() {
     ${programRest ? '<p class="muted small">Rest days pass on their own: tomorrow moves to the next day unless you train today.</p>' : ''}</div>` : `
   ${subs ? `<div class="banner">↺ ${subs} exercise${subs > 1 ? 's' : ''} auto-substituted for ${esc(profile().name)}</div>` : ''}
   ${ratingCard(r)}
+  ${doneToday.length ? '' : soreCard(ui.preview.slots, week)}
   <section class="card">
-    <div class="card-head"><h2>Exercises</h2><span class="muted">${ui.preview.slots.reduce((a, s) => a + (week.deload && !week.custom ? Math.ceil(s.sets / 2) : s.sets), 0)} sets · ${esc(effortText(week))}</span></div>
-    ${slotList(ui.preview.slots, 'preview', { editable: false })}
+    <div class="card-head"><h2>Exercises</h2><span class="muted">${shown.reduce((a, s) => a + (week.deload && !week.custom ? Math.ceil(s.sets / 2) : s.sets), 0)} sets · ${esc(effortText(week))}</span></div>
+    ${slotList(shown, 'preview', { editable: false })}
   </section>
   <button class="btn primary block big" data-act="start">Start workout</button>
   ${!doneToday.length && ui.previewDay == null ? '<button class="btn block ghost" data-act="rest-today">Make today a rest day</button>' : ''}`}
@@ -569,6 +708,9 @@ function viewActive() {
     const workW = s.log.find(x => !x.warm && !x.sub && x.w !== '' && x.w != null)?.w || s.suggest?.weight;
     const wu = E.warmups(ex, +workW);
     const allDone = s.log.length && s.log.every(x => x.done);
+    const withRir = rirOn(ex);
+    const goal = E.rirTarget(week);
+    const moreSets = j => s.log.slice(j + 1).some(y => !y.done && !y.warm && !y.sub);
     let n = 0;
     const g = groupInfo(a.slots, i);
     return `${g && i === g.first ? groupHead(g, a.slots, 'div') : ''}
@@ -578,14 +720,15 @@ function viewActive() {
           <div class="slot-title">${groupTag(s)}<span class="chip ${gradeClass(er.grade)}">${er.grade}</span> <b>${esc(ex.name)}</b></div>
           <div class="muted">${E.fmtRange(s.reps)} ${esc(u)} · <button class="rest-btn" data-act="rest-edit" data-i="${i}" aria-label="Change rest time">⏱ ${restText(s)}</button> · ${esc(effortText(week))}</div>
           ${slotExtras(s)}
-          ${s.subbedFrom ? `<div class="subbed">↺ Swapped from ${esc(L[s.subbedFrom]?.name || s.subbedFrom)}</div>` : ''}
+          ${s.subbedFrom ? `<div class="subbed">↺ Swapped from ${esc(L[s.subbedFrom]?.name || s.subbedFrom)}</div>` : ''}${adjText(s)}
         </div>
         <button class="icon" data-act="ex-menu" data-i="${i}" aria-label="Exercise options">⋯</button>
       </div>
+      ${exNote(s.ex) ? `<button class="ex-note" data-act="ex-note" data-ex="${s.ex}">✎ ${esc(exNote(s.ex))}</button>` : ''}
       ${s.suggest?.note ? `<div class="suggest">↗ ${esc(s.suggest.note)}</div>` : ''}
       ${wu.length ? `<div class="warmup"><span>Warm-up</span>${wu.map(w => `<b>${fmtW(w.w)}×${w.r}</b>`).join('')}</div>` : ''}
-      <div class="sets">
-        <div class="set-row head"><span>Set</span><span>${unit()}</span><span>${esc(u[0].toUpperCase() + u.slice(1))}</span><span></span></div>
+      <div class="sets ${withRir ? 'with-rir' : ''}">
+        <div class="set-row head"><span>Set</span><span>${unit()}</span><span>${esc(u[0].toUpperCase() + u.slice(1))}</span>${withRir ? '<span>RIR</span>' : ''}<span></span></div>
         ${s.log.map((x, j) => {
           const T = E.techOf(x.sub || x.t);
           const label = x.sub ? `<span class="set-n sub" title="${esc(T?.label || '')}" aria-label="${esc(T?.label || '')}"><i>↳</i>${esc(T?.tag || x.sub)}</span>`
@@ -598,13 +741,16 @@ function viewActive() {
           ${label}
           <input inputmode="decimal" data-field="w" data-i="${i}" data-j="${j}" value="${x.w ?? ''}" placeholder="${x.sub ? '' : x.warm ? (wu[wIdx]?.w ?? '') : s.suggest?.weight ?? '—'}">
           <input inputmode="numeric" data-field="r" data-i="${i}" data-j="${j}" value="${x.r ?? ''}" placeholder="${rph}">
+          ${!withRir ? '' : x.sub || x.warm ? '<span></span>' : `<button class="rir ${x.rir != null ? 'on' : ''}" data-act="rir-open" data-i="${i}" data-j="${j}" aria-label="Reps in reserve">${x.rir != null ? rirText(x.rir) : goal == null ? '–' : esc(week.rir ?? `${+goal.toFixed(1)}`)}</button>`}
           <button class="check ${x.done ? 'on' : ''}" data-act="done" data-i="${i}" data-j="${j}" aria-label="Complete set">✓</button>
-        </div>${!x.sub && T ? `<div class="set-tech"><span class="chip grp">${esc(T.short)}</span> <span class="muted">${esc(x.t === 'drop' ? `Strip ~${x.pct || T.pct}% and go again, no rest.` : T.desc)}${T.sub && !s.log[j + 1]?.sub ? ' <b>Check this set off and a row opens below to log it.</b>' : ''}</span></div>` : ''}${x.sub && !s.log[j + 1]?.sub ? (() => { let m = j; while (m > 0 && s.log[m].sub) m--; return `<div class="tech-add-row"><button class="btn sm ghost" data-act="tech-add" data-i="${i}" data-j="${m}">+ ${esc(moreLabel(x.sub))}</button></div>`; })() : ''}`;
+        </div>${ui.rirAt === x ? `<div class="rir-strip"><span>Reps left in the tank?</span><div>${[0, 1, 2, 3, 4, 5].map(v => `<button data-act="rir-set" data-i="${i}" data-j="${j}" data-v="${v}" class="${x.rir === v ? 'on' : ''}">${rirText(v)}</button>`).join('')}</div></div>` : ''}${ui.nudge?.x === x && moreSets(j) ? `<button class="nudge" data-act="nudge" data-i="${i}" data-j="${j}">${ui.nudge.up ? 'Easier' : 'Harder'} than planned. <b>Use ${fmtW(ui.nudge.w)} ${unit()} for the next sets</b></button>` : ''}${!x.sub && T ? `<div class="set-tech"><span class="chip grp">${esc(T.short)}</span> <span class="muted">${esc(x.t === 'drop' ? `Strip ~${x.pct || T.pct}% and go again, no rest.` : T.desc)}${T.sub && !s.log[j + 1]?.sub ? ' <b>Check this set off and a row opens below to log it.</b>' : ''}</span></div>` : ''}${x.sub && !s.log[j + 1]?.sub ? (() => { let m = j; while (m > 0 && s.log[m].sub) m--; return `<div class="tech-add-row"><button class="btn sm ghost" data-act="tech-add" data-i="${i}" data-j="${m}">+ ${esc(moreLabel(x.sub))}</button></div>`; })() : ''}`;
         }).join('')}
       </div>
       <p class="muted small set-hint">Tap a set number to make it a warm-up or add a drop set, myo-reps, rest-pause and more.</p>
       <div class="row-btns">
         <button class="btn sm ghost" data-act="lift" data-ex="${s.ex}" data-i="${i}">History · % 1RM</button>
+        ${E.plateBase(ex) != null ? `<button class="btn sm ghost" data-act="plates" data-ex="${s.ex}" data-i="${i}">Plates</button>` : ''}
+        ${exNote(s.ex) ? '' : `<button class="btn sm ghost" data-act="ex-note" data-ex="${s.ex}">+ Note</button>`}
         <button class="btn sm ghost" data-act="add-warm" data-i="${i}">+ Warm-up</button>
         ${(() => { const t = extraSetTech(s); return t.T ? `<button class="btn sm ghost" data-act="add-set" data-i="${i}">+ ${esc(t.row ? moreLabel(s.log[t.j].t) : `${t.T.short} set`)}</button><button class="btn sm ghost" data-act="add-set" data-plain="1" data-i="${i}">+ Set</button>` : `<button class="btn sm ghost" data-act="add-set" data-i="${i}">+ Set</button>`; })()}
         <button class="btn sm ghost" data-act="del-set" data-i="${i}">− Set</button>
@@ -625,6 +771,7 @@ function viewActive() {
   ${ui.showRating ? ratingCard(r, { compact: true }) : ''}
   ${cards}
   <button class="btn block ghost" data-act="add-ex" data-where="active">+ Add exercise</button>
+  <label class="field">Workout notes <textarea class="full" rows="2" data-field="wnote" placeholder="Sleep, energy, anything worth remembering">${esc(a.note || '')}</textarea></label>
   <button class="btn primary block big" data-act="finish">Finish workout</button>
   <button class="btn block danger-ghost" data-act="discard">Discard workout</button>`;
 }
@@ -652,15 +799,16 @@ function viewBuild() {
     <button class="btn block" data-act="b-save">Save as a day in “${esc(program().name)}”</button>` : ''}`;
 }
 
-function weekChart(rows) {
+// Sets per muscle against the weekly range. Priority muscles come first, marked with a star.
+function weekChart(rows, { act = '', open = null, under = () => '' } = {}) {
   const max = Math.max(26, ...rows.map(r => r.sets));
-  return rows.map(r => {
-    const [lo, hi] = r.target;
-    const st = r.sets < lo ? ['▼ Low', 'st-low'] : r.sets > hi ? ['▲ High', 'st-high'] : ['● OK', 'st-ok'];
-    return `<div class="mrow" title="${MUSCLES[r.m]}: ${r.sets} sets/week (target ${lo}–${hi})">
-      <span class="mname">${MUSCLES[r.m]}</span>
-      <div class="mbar"><span class="band" style="left:${(lo / max) * 100}%;width:${((hi - lo) / max) * 100}%"></span><i style="width:${(r.sets / max) * 100}%"></i></div>
-      <span class="mval">${r.sets}</span><span class="mstat ${st[1]}">${st[0]}</span></div>`;
+  return priorityFirst(rows).map(r => {
+    const [lo, hi] = r.target || [0, 0];
+    const st = !r.target ? ['', ''] : r.sets < lo ? ['▼ Low', 'st-low'] : r.sets > hi ? ['▲ High', 'st-high'] : ['● OK', 'st-ok'];
+    return `<div class="mrow ${act ? 'tap' : ''}" ${act ? `data-act="${act}" data-m="${r.m}" role="button" tabindex="0"` : ''} title="${MUSCLES[r.m]}: ${r.sets} sets/week${r.target ? ` (target ${lo}–${hi})` : ''}">
+      <span class="mname">${priority().includes(r.m) ? '<i class="star" aria-label="Priority">★</i> ' : ''}${MUSCLES[r.m]}</span>
+      <div class="mbar">${r.target ? `<span class="band" style="left:${(lo / max) * 100}%;width:${((hi - lo) / max) * 100}%"></span>` : ''}<i style="width:${(r.sets / max) * 100}%"></i></div>
+      <span class="mval">${r.sets}</span><span class="mstat ${st[1]}">${st[0]}</span></div>${open === r.m ? under(r) : ''}`;
   }).join('');
 }
 
@@ -707,6 +855,7 @@ function viewProgram() {
         <div class="day-edit">
           <label class="field">Name <input data-field="day-name" data-i="${i}" value="${esc(d.name)}"></label>
           <label class="field">Focus <select data-field="day-focus" data-i="${i}">${Object.entries(E.FOCUS_LABEL).map(([k, v]) => `<option value="${k}" ${d.focus === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+          ${dayAdj(d, week) && Object.keys(dayAdj(d, week)).length ? `<div class="banner">Check-ins this block: ${Object.entries(dayAdj(d, week)).map(([m, n]) => `${MUSCLES[m]} ${setWord(n)}`).join(', ')}. The sets below are the program without them. <button class="link-btn" data-act="adj-reset" data-id="${d.id}">Undo them</button></div>` : ''}
           ${slotList(d.slots.map(s => (s.byCycle ? E.slotFor(s, week.idx) : s)), 'day:' + i)}
           <div class="row-btns">
             <button class="btn sm" data-act="set-next" data-i="${i}">Make next up</button>
@@ -741,24 +890,68 @@ function viewProgram() {
   </section>`;
 }
 
-function lineChart(points) {
-  // points: [{x: label, y: number}]
-  if (points.length < 2) return '<p class="muted">Log this lift at least twice to see a trend.</p>';
+// points: [{ x: label, y, label: tap text, t?: position in time, avg?: trend value, hollow? }]
+// With `avg`, the line follows the average and the dots are the raw entries.
+function lineChart(points, { aria = 'Estimated one-rep max over time', empty = 'Log this lift at least twice to see a trend.', dp = 0 } = {}) {
+  if (points.length < 2) return `<p class="muted">${empty}</p>`;
   const W = 340, H = 170, pl = 40, pr = 12, pt = 14, pb = 26;
-  const ys = points.map(p => p.y);
+  const ys = points.flatMap(p => (p.avg != null ? [p.y, p.avg] : [p.y]));
   let lo = Math.min(...ys), hi = Math.max(...ys);
-  const pad = Math.max(5, (hi - lo) * 0.15); lo -= pad; hi += pad;
-  const x = i => pl + (i / (points.length - 1)) * (W - pl - pr);
+  const pad = Math.max(dp ? 0.5 : 5, (hi - lo) * 0.15); lo -= pad; hi += pad;
+  const t0 = points[0].t, t1 = points[points.length - 1].t;
+  const x = (p, i) => pl + (p.t != null && t1 > t0 ? (p.t - t0) / (t1 - t0) : i / (points.length - 1)) * (W - pl - pr);
   const y = v => pt + (1 - (v - lo) / (hi - lo)) * (H - pt - pb);
-  const ticks = [lo + pad, (lo + hi) / 2, hi - pad].map(v => Math.round(v));
-  const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.y).toFixed(1)}`).join('');
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Estimated one-rep max over time">
-    ${ticks.map(t => `<line x1="${pl}" x2="${W - pr}" y1="${y(t)}" y2="${y(t)}" class="grid"/><text x="${pl - 6}" y="${y(t) + 4}" class="axis" text-anchor="end">${t}</text>`).join('')}
+  const ticks = [lo + pad, (lo + hi) / 2, hi - pad].map(v => +v.toFixed(dp));
+  const trend = points.some(p => p.avg != null);
+  const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(p, i).toFixed(1)},${y(p.avg ?? p.y).toFixed(1)}`).join('');
+  const r = points.length > 30 ? 2.5 : 4;
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${aria}">
+    ${[...new Set(ticks)].map(t => `<line x1="${pl}" x2="${W - pr}" y1="${y(t)}" y2="${y(t)}" class="grid"/><text x="${pl - 6}" y="${y(t) + 4}" class="axis" text-anchor="end">${t}</text>`).join('')}
     <text x="${pl}" y="${H - 6}" class="axis">${esc(points[0].x)}</text>
     <text x="${W - pr}" y="${H - 6}" class="axis" text-anchor="end">${esc(points[points.length - 1].x)}</text>
     <path d="${path}" class="line"/>
-    ${points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.y)}" r="4" class="dot"/><circle cx="${x(i)}" cy="${y(p.y)}" r="14" class="hit" data-act="pt" data-label="${esc(p.x)}: ${p.timed ? 'best ' + Math.round(p.y) : `e1RM ${Math.round(p.y)} ${unit()}`}${p.best ? ' (' + esc(p.best) + ')' : ''}"/>`).join('')}
-  </svg><div class="chart-tip" id="chart-tip">Tap a point for details</div>`;
+    ${points.map((p, i) => `<circle cx="${x(p, i)}" cy="${y(p.y)}" r="${r}" class="dot ${trend ? 'raw' : ''} ${p.hollow ? 'hollow' : ''}"/>`).join('')}
+    ${points.map((p, i) => `<circle cx="${x(p, i)}" cy="${y(p.y)}" r="14" class="hit" data-act="pt" data-label="${esc(p.label)}"/>`).join('')}
+  </svg><div class="chart-tip">${trend ? 'Line = 7-day average. Tap a dot for that day' : 'Tap a point for details'}</div>`;
+}
+
+// Eight weeks of sets for one muscle, oldest first, with its weekly range shaded.
+function muscleWeeks(m) {
+  const weeks = [7, 6, 5, 4, 3, 2, 1, 0].map(k => { const d = setsDone(k); return { ...d, n: d.rows.find(r => r.m === m)?.sets || 0 }; });
+  const target = E.NO_WEEKLY_TARGET.has(m) ? null : E.weeklyTarget(m);
+  const W = 340, H = 120, pt = 16, pb = 20, max = Math.max(target?.[1] || 0, ...weeks.map(w => w.n), 4) * 1.1, bw = 26, step = W / 8;
+  const y = v => pt + (1 - v / max) * (H - pt - pb);
+  return `<div class="weeks"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${MUSCLES[m]} sets per week, last 8 weeks">
+    ${target ? `<rect x="0" width="${W}" y="${y(target[1])}" height="${y(target[0]) - y(target[1])}" class="band"/>` : ''}
+    <line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" class="grid"/>
+    ${weeks.map((w, i) => { const x = i * step + (step - bw) / 2, h = y(0) - y(w.n), r = Math.min(4, h); return `${w.n ? `<path class="bar ${i === 7 ? '' : 'past'}" d="M${x},${y(0)}v${-(h - r)}q0,${-r} ${r},${-r}h${bw - 2 * r}q${r},0 ${r},${r}v${h - r}z"/>` : ''}
+      <text x="${x + bw / 2}" y="${H - 5}" class="axis" text-anchor="middle">${i === 7 ? 'Now' : fmtDate(w.from).replace(/^\w+ /, m => (i === 0 || w.from.slice(5, 7) !== weeks[i - 1].from.slice(5, 7) ? m : ''))}</text>
+      <rect x="${i * step}" y="0" width="${step}" height="${H}" class="hit" data-act="pt" data-label="${fmtDate(w.from)} – ${fmtDate(w.to)}: ${w.n} sets"/>`; }).join('')}
+  </svg><div class="chart-tip">Tap a week for its sets${target ? ` · shaded = ${target[0]}–${target[1]}` : ''}</div></div>`;
+}
+
+function bodyCard() {
+  const k = ui.bodyKey, u = k === 'w' ? unit() : lenUnit();
+  const today = state.body?.[todayISO()] || {};
+  const all = bodySeries(k), last = all[all.length - 1];
+  const pts = all.filter(e => e.t > dayNum(todayISO()) - 120).map(e => ({ x: fmtDate(e.date), y: e.y, t: e.t, avg: e.avg, label: `${fmtDate(e.date)}: ${e.y} ${u} (7-day average ${e.avg.toFixed(1)})` }));
+  // Change against the average about four weeks before the latest entry.
+  const then = last && all.filter(e => e.t <= last.t - 21).pop();
+  const diff = then ? last.avg - then.avg : null;
+  const entries = Object.entries(state.body || {}).filter(([, v]) => v.w != null || v.waist != null).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 10);
+  return `<section class="card" id="body-card">
+    <div class="card-head"><h2>Body</h2><div class="seg narrow" role="group">${[['w', 'Weight'], ['waist', 'Waist']].map(([v, l]) => `<button data-act="body-key" data-v="${v}" class="${k === v ? 'on' : ''}" aria-pressed="${k === v}">${l}</button>`).join('')}</div></div>
+    ${last ? `<div class="score">${last.avg.toFixed(1)}<small> ${u}, 7-day average</small></div>
+    <p class="muted small">${diff == null ? 'Keep logging for about 4 weeks to see the change.' : `${Math.abs(diff) < 0.05 ? 'No change' : `${diff > 0 ? '+' : '−'}${Math.abs(diff).toFixed(1)} ${u}`} since ${fmtDate(then.date)}.`}</p>` : ''}
+    ${lineChart(pts, { aria: k === 'w' ? 'Body weight over time' : 'Waist over time', empty: last ? 'Log another day to see a trend.' : `No ${k === 'w' ? 'weight' : 'waist'} logged yet.`, dp: 1 })}
+    <div class="body-form">
+      <label class="field wide">Date <input type="date" data-field="body-date" value="${todayISO()}" max="${todayISO()}"></label>
+      <label class="field">Weight (${unit()}) <input inputmode="decimal" data-field="body-w" value="${today.w ?? ''}" placeholder="—"></label>
+      <label class="field">Waist (${lenUnit()}) <input inputmode="decimal" data-field="body-waist" value="${today.waist ?? ''}" placeholder="—"></label>
+    </div>
+    <button class="btn block" data-act="body-save">Save</button>
+    ${entries.length ? `<details class="cue"><summary>Recent entries</summary>${entries.map(([d, v]) => `<div class="body-row"><span>${fmtDate(d)}</span><span>${v.w != null ? `${v.w} ${unit()}` : '—'}</span><span>${v.waist != null ? `${v.waist} ${lenUnit()}` : '—'}</span><button class="icon" data-act="body-del" data-d="${d}" aria-label="Delete entry">✕</button></div>`).join('')}</details>` : ''}
+  </section>`;
 }
 
 function viewProgress() {
@@ -771,7 +964,7 @@ function viewProgress() {
 
   const weekAgo = Date.now() - 7 * 864e5;
   const recent = state.sessions.filter(s => s.finishedAt > weekAgo);
-  const weekSets = recent.reduce((n, s) => n + s.slots.reduce((m, sl) => m + sl.log.filter(x => x.done && !x.sub && !x.warm).length, 0), 0);
+  const weekSets = recent.reduce((n, s) => n + s.slots.reduce((m, sl) => m + doneWork(sl), 0), 0);
 
   let chart = '<p class="muted">Finish a workout to start tracking progress.</p>', table = '';
   if (ui.progressEx) {
@@ -781,14 +974,17 @@ function viewProgress() {
     const pts = h.map(e => {
       // Holds, carries and passes: chart the best count instead of an estimated 1RM.
       const best = timed ? e.sets.reduce((b, s) => (s.r > b.r ? s : b), e.sets[0]) : e.sets.reduce((b, s) => (E.e1rm(s.w, s.r) > E.e1rm(b.w, b.r) ? s : b), e.sets[0]);
-      return { x: new Date(e.date + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), y: timed ? best.r : E.e1rm(best.w, best.r), best: `${fmtW(best.w)}×${best.r}`, timed };
+      const y = timed ? best.r : E.e1rm(best.w, best.r);
+      return { x: fmtDate(e.date), y, hollow: e.deload, label: `${fmtDate(e.date)}: ${timed ? 'best ' + Math.round(y) : `e1RM ${Math.round(y)} ${unit()}`} (${fmtW(best.w)}×${best.r})${e.deload ? ', deload' : ''}` };
     }).filter(p => p.y > 0);
     ui.progressUnit = timed ? u : null;
-    chart = lineChart(pts);
+    chart = lineChart(pts) + (pts.some(p => p.hollow) ? '<p class="muted small center">Hollow dots are deloads.</p>' : '');
     table = `<table class="tbl"><thead><tr><th>Date</th><th>Sets (${unit()} × ${esc(u)})</th></tr></thead><tbody>
-      ${h.slice().reverse().slice(0, 12).map(e => `<tr><td>${esc(e.date)}</td><td>${e.sets.map(s => `${fmtW(s.w)}×${s.r}`).join(', ')}</td></tr>`).join('')}</tbody></table>`;
+      ${h.slice().reverse().slice(0, 12).map(e => `<tr><td>${esc(e.date)}</td><td>${e.sets.map(s => `${fmtW(s.w)}×${s.r}`).join(', ')}${e.deload ? ' <span class="muted">deload</span>' : ''}</td></tr>`).join('')}</tbody></table>`;
   }
 
+  const vol = setsDone(ui.volWeek);
+  const inRange = vol.rows.filter(r => r.target && r.sets >= r.target[0] && r.sets <= r.target[1]).length;
   return `
   <header class="page-head"><div class="eyebrow">Progress</div><h1>History</h1></header>
   <div class="stats">
@@ -797,20 +993,30 @@ function viewProgress() {
     <div class="stat"><b>${state.sessions.length}</b><span>total workouts</span></div>
   </div>
   <section class="card">
+    <div class="card-head"><h2>Sets done per muscle</h2></div>
+    <div class="week-nav"><button class="icon" data-act="vol-week" data-d="1" aria-label="Earlier">‹</button>
+      <span><b>${ui.volWeek ? `${fmtDate(vol.from)} – ${fmtDate(vol.to)}` : 'Last 7 days'}</b><small>${inRange} of ${vol.rows.filter(r => r.target).length} muscles in range</small></span>
+      <button class="icon" data-act="vol-week" data-d="-1" aria-label="Later" ${ui.volWeek ? '' : 'disabled'}>›</button></div>
+    ${weekChart(vol.rows, { act: 'vol-muscle', open: ui.volMuscle, under: r => muscleWeeks(r.m) })}
+    <p class="muted small mt">Counts sets you logged, with half credit for muscles that assist. Shaded = weekly range. Tap a muscle for 8 weeks.${priority().length ? ' ★ = priority, set in Setup.' : ''}</p>
+  </section>
+  <section class="card">
     <div class="card-head"><h2>Lift trend</h2></div>
     ${exIds.length ? `<select class="full" data-field="progress-ex">${exIds.map(id => `<option value="${id}" ${id === ui.progressEx ? 'selected' : ''}>${esc(L[id].name)}</option>`).join('')}</select>` : ''}
     <div class="eyebrow mt">${ui.progressUnit ? `Best set (${esc(ui.progressUnit)})` : `Estimated 1-rep max (${unit()})`}</div>
     ${chart}
     ${table}
   </section>
+  ${bodyCard()}
   <section class="card">
-    <div class="card-head"><h2>Recent workouts</h2></div>
-    ${state.sessions.slice().reverse().slice(0, 20).map(s => `
-      <div class="hist-row">
+    <div class="card-head"><h2>Recent workouts</h2><span class="muted small">Tap to open or edit</span></div>
+    ${state.sessions.slice().reverse().slice(0, ui.sessShown).map(s => `
+      <button class="sess-row" data-act="open-session" data-id="${s.id}">
         <span class="grade sm ${gradeClass(s.rating?.grade || 'D')}">${s.rating?.grade || '–'}</span>
-        <div class="day-name"><b>${esc(s.name)}</b><span class="muted">${esc(s.date)} · ${s.minutes ?? '?'} min · ${s.slots.reduce((n, sl) => n + sl.log.filter(x => x.done && !x.sub && !x.warm).length, 0)} sets</span></div>
-        <button class="icon" data-act="del-session" data-id="${s.id}" aria-label="Delete workout">✕</button>
-      </div>`).join('') || '<p class="muted">No workouts yet.</p>'}
+        <span class="day-name"><b>${esc(s.name)}</b><span class="muted">${esc(fmtDate(s.date))} · ${s.minutes ?? '?'} min · ${s.slots.reduce((n, sl) => n + doneWork(sl), 0)} sets${E.isDeloadSession(s) ? ' · deload' : ''}</span>${s.note ? `<span class="muted sess-note">✎ ${esc(s.note)}</span>` : ''}</span>
+        <span class="chev">›</span>
+      </button>`).join('') || '<p class="muted">No workouts yet.</p>'}
+    ${state.sessions.length > ui.sessShown ? '<button class="btn block ghost mt" data-act="more-sessions">Show older workouts</button>' : ''}
   </section>`;
 }
 
@@ -851,6 +1057,11 @@ function viewSettings() {
     <p>Currently: <b>${currentWeek().label}</b></p>
     <button class="btn sm" data-act="new-block">Start a new block (back to week 1)</button>`}
     <label class="check-item inline mt"><input type="checkbox" data-field="rotate" ${state.settings.rotate === false ? '' : 'checked'}><span>Rotate accessory exercises every new block (main lifts stay the same)</span></label>
+    <label class="check-item inline"><input type="checkbox" data-field="logRir" ${state.settings.logRir === false ? '' : 'checked'}><span>Ask for reps in reserve (RIR) after each set, and use it to set the next loads</span></label>
+    <label class="check-item inline"><input type="checkbox" data-field="checkin" ${checkinOn() ? 'checked' : ''}><span>Recovery check-ins: soreness before, pump and volume after. They add or cut sets within the block</span></label>
+    <div class="eyebrow mt">Priority muscles</div>
+    <p class="muted small">Listed first in the weekly charts. Check-ins add sets to these sooner.</p>
+    <div class="chips">${Object.entries(MUSCLES).filter(([m]) => !E.NO_WEEKLY_TARGET.has(m)).map(([m, n]) => `<button class="chip-btn ${priority().includes(m) ? 'on' : ''}" data-act="priority" data-m="${m}">${n}</button>`).join('')}</div>
     <div class="eyebrow mt">Units</div>
     <div class="chips">${['lb', 'kg'].map(u => `<button class="chip-btn ${unit() === u ? 'on' : ''}" data-act="unit" data-u="${u}">${u}</button>`).join('')}</div>
   </section>
@@ -947,13 +1158,15 @@ function sheetHTML() {
       : `<p class="muted">${timed ? 'This exercise is timed, so there is no 1RM. History is below.' : 'No weighted sets logged yet. Finish a set with weight and reps and the estimate appears here.'}</p>`}
       <div class="eyebrow mt">History</div>
       ${st.today.length ? `<div class="hist-row"><span>Today</span><span>${st.today.map(x => `${fmtW(x.w)}×${x.r}`).join(', ')}</span></div>` : ''}
-      ${st.hist.length ? st.hist.slice(0, 10).map(h => { const b = bestSet(h.sets); return `<div class="hist-row"><span>${fmtDate(h.date)}</span><span>${h.sets.map(x => `${x.w == null ? 'BW' : fmtW(x.w)}×${x.r}`).join(', ')}</span>${b && !timed ? `<small>e1RM ${fmtW(roundLoad(E.e1rm(b.w, b.r)))}</small>` : ''}</div>`; }).join('') : (st.today.length ? '' : '<p class="muted small">Not done yet.</p>')}`;
+      ${st.hist.length ? st.hist.slice(0, 10).map(h => { const b = bestSet(h.sets); return `<div class="hist-row"><span>${fmtDate(h.date)}</span><span>${h.sets.map(x => `${x.w == null ? 'BW' : fmtW(x.w)}×${x.r}`).join(', ')}</span>${h.deload ? '<small>deload</small>' : b && !timed ? `<small>e1RM ${fmtW(roundLoad(E.e1rm(b.w, b.r)))}</small>` : ''}</div>`; }).join('') : (st.today.length ? '' : '<p class="muted small">Not done yet.</p>')}`;
   } else if (sh.type === 'ex-menu') {
     const s = state.active.slots[sh.i];
     body = `<h2>${esc(L[s.ex]?.name)}</h2>
       <button class="btn block" data-act="taken" data-where="active" data-i="${sh.i}">Machine taken: auto-substitute</button>
       <button class="btn block" data-act="swap" data-where="active" data-i="${sh.i}">Choose a substitute</button>
       <button class="btn block" data-act="lift" data-ex="${s.ex}" data-i="${sh.i}">History, 1RM and % table</button>
+      <button class="btn block" data-act="ex-note" data-ex="${s.ex}">${exNote(s.ex) ? 'Edit note' : 'Add note'}</button>
+      <button class="btn block" data-act="plates" data-ex="${s.ex}" data-i="${sh.i}">Plate calculator</button>
       <button class="btn block" data-act="video" data-ex="${s.ex}">Form videos</button>
       <button class="btn block" data-act="up" data-where="active" data-i="${sh.i}" data-close="1">Move up</button>
       <button class="btn block danger-ghost" data-act="remove-slot" data-where="active" data-i="${sh.i}" data-close="1">Remove exercise</button>`;
@@ -1032,9 +1245,117 @@ function sheetHTML() {
     body = `<h2>Workout complete</h2>
       <div class="rating-head"><div class="grade ${gradeClass(r.grade)}">${r.grade}</div><div><div class="score">${r.overall}<small>/100</small></div><div class="muted">${sh.sets} sets · ${sh.minutes} min${sh.prs.length ? ' · ' + sh.prs.length + ' PR' + (sh.prs.length > 1 ? 's' : '') : ''}</div></div></div>
       ${sh.prs.length ? `<ul class="notes">${sh.prs.map(p => `<li>New best: ${esc(p)}</li>`).join('')}</ul>` : ''}
-      <button class="btn primary block" data-act="close">Done</button>`;
+      ${sh.ask.length ? `<div class="checkin">
+        <h3>How did it feel?</h3>
+        <p class="muted small">Optional. Your answers add or cut a set next time.</p>
+        <div class="felt head"><span>Pump</span><span>Sets</span></div>
+        ${sh.ask.map(m => `<div class="felt"><b>${MUSCLES[m]}</b>
+          ${seg('felt', m, [['low', 'Low'], ['ok', 'Good'], ['great', 'Great']], sh.fb[m]?.pump, 'data-k="pump"')}
+          ${seg('felt', m, [['easy', 'Few'], ['right', 'Right'], ['much', 'Many']], sh.fb[m]?.vol, 'data-k="vol"')}</div>`).join('')}
+      </div>` : ''}
+      ${!sh.exs.length || !checkinOn() ? '' : !sh.showPain ? '<button class="btn block ghost mt" data-act="show-pain">Something hurt a joint</button>' : `<div class="checkin"><h3>What hurt?</h3>
+        <p class="muted small">Tap the exercise. It stays at the same weight next time and shows a reminder to swap it. If pain is sharp or doesn't go away, get it looked at.</p>
+        <div class="chips">${sh.exs.map(id => `<button class="chip-btn ${sh.pain.includes(id) ? 'on bad' : ''}" data-act="pain" data-ex="${id}">${esc(L[id].name)}</button>`).join('')}</div></div>`}
+      <button class="btn primary block mt" data-act="close">Done</button>`;
+  } else if (sh.type === 'ex-note') {
+    body = `<h2>${esc(L[sh.ex]?.name || '')}</h2>
+      <p class="muted small">Shows on this exercise every time: seat height, grip, a cue.</p>
+      <textarea class="full" rows="4" data-field="exnote" placeholder="e.g. Seat 4, neutral grip">${esc(sh.text)}</textarea>
+      <button class="btn primary block mt" data-act="exnote-save">Save note</button>`;
+  } else if (sh.type === 'plates') {
+    const sizes = E.PLATES[unit()], on = plateSizes();
+    body = `<h2>Plates · ${esc(L[sh.ex]?.name || '')}</h2>
+      <div class="plate-form">
+        <label class="field">Total (${unit()}) <input inputmode="decimal" data-field="plate-w" value="${esc(sh.w)}" placeholder="e.g. 185"></label>
+        <label class="field">Bar or machine <input inputmode="decimal" data-field="plate-base" value="${esc(sh.base)}"></label>
+      </div>
+      <div class="ask-row"><span>Plates go on</span><div class="seg" role="group">${[[2, '2 sides'], [1, '1 side']].map(([v, l]) => `<button data-act="plate-sides" data-v="${v}" class="${sh.sides === v ? 'on' : ''}" aria-pressed="${sh.sides === v}">${l}</button>`).join('')}</div></div>
+      <div id="plate-out">${plateOut(sh)}</div>
+      <div class="eyebrow mt">Plates your gym has</div>
+      <div class="chips">${sizes.map(p => `<button class="chip-btn ${on.includes(p) ? 'on' : ''}" data-act="plate-size" data-p="${p}">${p}</button>`).join('')}</div>
+      <p class="muted small mt">The bar or machine weight is remembered for this exercise. If you log an iso-lateral machine per arm, pick 1 side.</p>`;
+  } else if (sh.type === 'session') {
+    body = sessionSheet();
   }
   return `<div class="scrim" data-act="close"></div><div class="sheet sheet-${sh.type}" role="dialog" aria-modal="true"><div class="grabber"></div><button class="icon sheet-x" data-act="close" aria-label="Close">✕</button>${body}</div>`;
+}
+
+// Plates for the weight in the box, plus the warm-up sets that lead to it.
+function plateOut(sh) {
+  const u = unit(), w = num(sh.w), base = num(sh.base) || 0;
+  if (!w) return '<p class="muted">Enter a weight.</p>';
+  const calc = t => E.platesFor(t, base, sh.sides, plateSizes());
+  const side = sh.sides === 2 ? 'per side' : 'on the machine';
+  const r = calc(w);
+  if (!r) return `<p class="muted">${plateSizes().length ? `That is less than the ${fmtW(base)} ${u} bar or machine.` : 'Pick at least one plate size below.'}</p>`;
+  const list = p => (p.length ? p.join(' + ') : 'No plates');
+  const big = Math.max(...E.PLATES[u]);
+  const ex = lib()[sh.ex], wu = E.warmups(ex, w);
+  const row = sh.i != null ? state.active?.slots[sh.i]?.log[sh.j] : null;
+  const use = (t, label, cls = '') => (row ? `<button class="btn sm ${cls}" data-act="plate-use" data-w="${t}">${label}</button>` : `<b>${fmtW(t)}</b>`);
+  return `<div class="plate-stack" aria-hidden="true"><span class="bar"></span>${r.plates.map(p => `<i style="height:${Math.round(26 + 44 * Math.sqrt(p / big))}px">${p}</i>`).join('')}</div>
+    <div class="score">${list(r.plates)}<small> ${side}</small></div>
+    ${r.exact ? '' : `<div class="banner">${fmtW(w)} can't be loaded with these plates. Closest: ${use(r.loaded, `${fmtW(r.loaded)} ${u}`)} or ${use(r.over, `${fmtW(r.over)} ${u}`)}</div>`}
+    ${row && r.exact && +row.w !== w ? use(w, `Use ${fmtW(w)} ${u} for the sets left`, 'primary') : ''}
+    ${wu.length ? `<div class="eyebrow mt">Warm-ups</div>${wu.map(x => { const q = calc(x.w); return `<div class="plate-row"><span>${fmtW(q?.exact === false ? q.loaded : x.w)} × ${x.r}</span><span>${q ? list(q.plates) : 'Empty bar or lighter'}</span></div>`; }).join('')}` : ''}`;
+}
+
+// A past workout, open for changes. Edits go to ui.draft and are only kept on Save.
+const num = v => { const n = parseFloat(String(v ?? '').replace(',', '.')); return isNaN(n) ? null : n; };
+function sessionSheet() {
+  const d = ui.draft, L = lib();
+  return `<h2>Edit workout</h2>
+    <div class="sess-form">
+      <label class="field wide">Name <input data-field="s-name" value="${esc(d.name)}"></label>
+      <label class="field">Date <input type="date" data-field="s-date" value="${esc(d.date)}" max="${todayISO()}"></label>
+      <label class="field">Minutes <input inputmode="numeric" data-field="s-min" value="${esc(d.minutes ?? '')}"></label>
+    </div>
+    <label class="field">Notes <textarea class="full" rows="2" data-field="s-note" placeholder="Add a note">${esc(d.note || '')}</textarea></label>
+    ${d.slots.map((s, i) => {
+      const ex = L[s.ex], u = E.repLabel(ex), rir = rirOn(ex);
+      let n = 0;
+      return `<div class="sess-ex">
+        <div class="sess-ex-head"><b>${esc(ex?.name || s.ex)}</b><button class="btn sm ghost" data-act="swap" data-where="session" data-i="${i}">Change</button><button class="btn sm danger-ghost" data-act="s-del-ex" data-i="${i}">Remove</button></div>
+        <div class="sets with-rir">
+        ${s.log.length ? `<div class="set-row head"><span>Set</span><span>${unit()}</span><span>${esc(u[0].toUpperCase() + u.slice(1))}</span><span>${rir ? 'RIR' : ''}</span><span></span></div>` : '<p class="muted small">No sets logged.</p>'}
+        ${s.log.map((x, j) => `<div class="set-row ${x.sub ? 'sub-row' : ''} ${x.warm ? 'warm-row' : ''}">
+          <span class="set-n ${x.sub ? 'sub' : ''}">${x.sub ? `<i>↳</i>${esc(E.techOf(x.sub)?.tag || x.sub)}` : x.warm ? 'W' : ++n}</span>
+          <input inputmode="decimal" data-field="sw" data-i="${i}" data-j="${j}" value="${x.w ?? ''}" placeholder="—" aria-label="Weight">
+          <input inputmode="numeric" data-field="sr" data-i="${i}" data-j="${j}" value="${x.r ?? ''}" placeholder="—" aria-label="Reps">
+          ${rir && !x.sub && !x.warm ? `<input inputmode="numeric" class="rir-in" data-field="srir" data-i="${i}" data-j="${j}" value="${x.rir ?? ''}" placeholder="–" aria-label="Reps in reserve">` : '<span></span>'}
+          <button class="icon" data-act="s-del-set" data-i="${i}" data-j="${j}" aria-label="Delete set">✕</button></div>`).join('')}
+        </div>
+        <button class="btn sm ghost" data-act="s-add-set" data-i="${i}">+ Set</button></div>`;
+    }).join('')}
+    <button class="btn block ghost mt" data-act="add-ex" data-where="session">+ Add exercise</button>
+    <label class="check-item inline"><input type="checkbox" data-field="s-deload" ${d.deload ? 'checked' : ''}><span>Deload or light day (don't base future weights on it)</span></label>
+    <button class="btn block primary" data-act="session-save">Save changes</button>
+    <button class="btn block danger-ghost" data-act="del-session" data-id="${d.id}">Delete workout</button>`;
+}
+function saveSession() {
+  const d = ui.draft, L = lib();
+  const at = state.sessions.findIndex(s => s.id === d.id);
+  if (at < 0) return;
+  const old = state.sessions[at];
+  d.name = d.name.trim() || old.name;
+  d.minutes = num(d.minutes);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date)) d.date = old.date;
+  const shift = (dayNum(d.date) - dayNum(old.date)) * DAY_MS;
+  d.startedAt += shift; d.finishedAt += shift;
+  for (const s of d.slots) s.log = s.log.map(({ rir, ...x }) => {
+    const k = num(rir);
+    return { ...x, w: num(x.w), r: num(x.r), done: true, ...(k != null && { rir: Math.max(0, Math.min(10, k)) }) };
+  }).filter(x => x.r);
+  d.slots = d.slots.filter(s => s.log.length);
+  const day = state.programs[d.programId]?.days.find(x => x.id === d.dayId);
+  const r = E.rateSession(d.slots.map(s => ({ ...s, sets: doneWork(s) })), L, d.focus || (day && focusMuscles(day)));
+  d.rating = { overall: r.overall, grade: r.grade };
+  if (!d.note?.trim()) delete d.note;
+  d.updatedAt = Date.now();
+  state.sessions[at] = d;
+  state.sessions.sort((a, b) => (a.finishedAt || 0) - (b.finishedAt || 0));
+  ui.draft = null; ui.draftDirty = false; ui.preview = null;
+  save();
 }
 
 // ================= render =================
@@ -1059,7 +1380,14 @@ function renderSheet() {
   if (ns) ns.scrollTop = sy;
 }
 function openSheet(s) { ui.sheet = s; renderSheet(); }
-function closeSheet() { ui.sheet = null; renderSheet(); }
+function closeSheet() {
+  const sh = ui.sheet;
+  // Picking an exercise for a past workout goes back to that workout.
+  if (sh?.where === 'session' && (sh.type === 'add' || sh.type === 'swap')) return openSheet({ type: 'session' });
+  ui.sheet = null;
+  renderSheet();
+  if (sh?.type === 'finish') { const msg = saveCheckin(sh); if (msg) { render(); toast(msg, 4200); } }
+}
 
 // ================= actions =================
 function startWorkout(slots, meta) {
@@ -1069,8 +1397,9 @@ function startWorkout(slots, meta) {
     id: uid(), startedAt: Date.now(), date: todayISO(), taken: [], profile: state.settings.activeProfile,
     ...meta,
     slots: slots.map((s, src) => (meta.dayId ? { ...s, src, srcEx: s.subbedFrom || s.ex } : s)).filter(s => L[s.ex] && !s.missing).map(({ byCycle, ...s }) => withSuggestion({ ...s }, week)),
-    cycle: week.idx,
+    cycle: week.idx, deload: !!week.deload, rir: E.rirTarget(week), sore: meta.programId ? { ...soreMap() } : {},
   };
+  ui.rirAt = ui.nudge = null;
   save({ sync: false });
   keepAwake(true);
   ui.view = 'today';
@@ -1156,7 +1485,7 @@ function restAfter(s, j) {
 
 function withSuggestion(slot, week) {
   const ex = lib()[slot.ex];
-  const sg = E.suggest(ex, slot, history(slot.ex), week);
+  const sg = E.suggest(ex, slot, history(slot.ex), week, { hold: !!state.pain?.[slot.ex], unit: unit() });
   slot.suggest = sg;
   slot.log = Array.from({ length: sg.sets }, () => ({ w: sg.weight ?? '', r: '', done: false }));
   // Program preset, e.g. { t: 'drop', on: 'last' } or { t: 'eccentric', on: 'all' }.
@@ -1219,13 +1548,16 @@ function finishWorkout() {
     const prev = Math.max(0, ...history(s.ex).flatMap(h => h.sets.map(x => E.e1rm(x.w, x.r))));
     if (best && prev && best > prev) prs.push(`${L[s.ex].name} (e1RM ${Math.round(best)} ${unit()})`);
   }
-  const rating = E.rateSession(a.slots.map(s => ({ ...s, sets: s.log.filter(x => x.done && !x.sub && !x.warm).length })), L, a.focus);
+  const rating = E.rateSession(a.slots.map(s => ({ ...s, sets: doneWork(s) })), L, a.focus);
+  const week = currentWeek(a.programId); // for workouts started before these were stored at the start
   const minutes = Math.round((Date.now() - a.startedAt) / 60000);
   const session = {
     id: a.id, date: a.date, name: a.name, programId: a.programId, dayId: a.dayId, profile: a.profile,
     startedAt: a.startedAt, finishedAt: Date.now(), updatedAt: Date.now(), minutes,
     rating: { overall: rating.overall, grade: rating.grade },
-    slots: a.slots.map(({ suggest, src, srcEx, stash, split, splitKeep, ...s }) => ({ ...s, log: s.log.map(x => ({ w: x.w === '' || x.w == null ? null : +x.w, r: x.r === '' ? null : +x.r, done: x.done, ...(x.t && { t: x.t }), ...(x.sub && { sub: x.sub }), ...(x.warm && { warm: true }) })) })),
+    focus: a.focus, week: a.cycle ?? week.idx, deload: a.deload ?? !!week.deload, rir: a.rir !== undefined ? a.rir : E.rirTarget(week),
+    ...(a.note?.trim() && { note: a.note.trim() }),
+    slots: a.slots.map(({ suggest, src, srcEx, stash, split, splitKeep, adj, soreAdj, ...s }) => ({ ...s, log: s.log.map(x => ({ w: x.w === '' || x.w == null ? null : +x.w, r: x.r === '' ? null : +x.r, done: x.done, ...(x.t && { t: x.t }), ...(x.sub && { sub: x.sub }), ...(x.warm && { warm: true }), ...(x.rir != null && { rir: x.rir }) })) })),
   };
   state.sessions.push(session);
   if (a.programId && a.dayId && state.programs[a.programId]) {
@@ -1240,7 +1572,10 @@ function finishWorkout() {
   keepAwake(false);
   render({ keepScroll: false });
   window.scrollTo(0, 0);
-  openSheet({ type: 'finish', rating, minutes, sets: done.reduce((n, s) => n + s.log.filter(x => x.done && !x.sub && !x.warm).length, 0), prs });
+  // Ask about the muscles this workout trained directly, priority ones first. Not on deloads: sets are fixed there.
+  const worked = E.directMuscles(session.slots, L, doneWork).filter(([, n]) => n >= 2).map(([m]) => ({ m }));
+  const ask = checkinOn() && session.programId && !session.deload ? priorityFirst(worked).slice(0, 4).map(x => x.m) : [];
+  openSheet({ type: 'finish', id: session.id, rating, minutes, sets: done.reduce((n, s) => n + doneWork(s), 0), prs, ask, fb: {}, pain: [], sore: a.sore || {}, exs: [...new Set(done.map(s => s.ex))] });
 }
 
 // Results for the swap / add sheet. Rendered on its own so typing in the search box only
@@ -1494,12 +1829,18 @@ function download(name, text) {
 
 const actions = {
   nav: el => { ui.view = el.dataset.view; ui.editDay = null; render({ keepScroll: false }); window.scrollTo(0, 0); },
-  close: () => closeSheet(),
+  close: () => {
+    if (ui.sheet?.type === 'session') {
+      if (ui.draftDirty && !confirm('Close without saving your changes?')) return;
+      ui.draft = null; ui.draftDirty = false;
+    }
+    closeSheet();
+  },
   'pick-day': el => { ui.previewDay = el.dataset.id; ui.preview = null; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
   start: () => {
     const p = program();
     const day = p.days.find(d => d.id === ui.preview.dayId);
-    startWorkout(ui.preview.slots, { programId: p.id, dayId: day.id, name: day.name, focus: focusMuscles(day) });
+    startWorkout(withSore(ui.preview.slots, currentWeek()), { programId: p.id, dayId: day.id, name: day.name, focus: focusMuscles(day) });
   },
   'sheet-profile': () => openSheet({ type: 'profile' }),
   profile: el => { state.settings.activeProfile = el.dataset.id; ui.preview = null; save(); if (el.dataset.close) closeSheet(); render(); },
@@ -1508,6 +1849,12 @@ const actions = {
   'add-ex': el => openSheet({ type: 'add', where: el.dataset.where }),
   'pick-ex': el => {
     const sh = ui.sheet;
+    if (sh.where === 'session') {
+      if (sh.type === 'swap') { ui.draft.slots[sh.i].ex = el.dataset.id; delete ui.draft.slots[sh.i].subbedFrom; }
+      else ui.draft.slots.push({ ...newSlot(el.dataset.id), log: [{ w: null, r: null, done: true }] });
+      ui.draftDirty = true;
+      return closeSheet();
+    }
     if (sh.type === 'swap') applySwap(sh.where, sh.i, el.dataset.id, false);
     else {
       const slot = newSlot(el.dataset.id);
@@ -1574,6 +1921,10 @@ const actions = {
         if (x.r === '' && (x.sub ? subReps : s.suggest?.reps)) x.r = x.sub ? subReps : s.suggest.reps;
       }
       x.done = true;
+      ui.rirAt = ui.nudge = null;
+      if (!x.sub && !x.warm && x.rir == null && rirOn(lib()[s.ex])) {
+        if (TO_FAILURE.has(x.t)) x.rir = 0; else ui.rirAt = x;
+      }
       if (!x.sub && E.techOf(x.t)?.sub) addTechRows(s, j);
       const isLast = j === s.log.length - 1 && +el.dataset.i === state.active.slots.length - 1;
       const rest = restAfter(s, j);
@@ -1584,6 +1935,8 @@ const actions = {
       else if (s.group || x.t === 'superset') toast('No rest: straight to the next exercise.');
     } else {
       x.done = false;
+      if (ui.rirAt === x) ui.rirAt = null;
+      if (ui.nudge?.x === x) ui.nudge = null;
       // Unchecking a working set drops its extra rows if none of them were logged yet.
       if (!x.sub) {
         let k = j + 1; while (s.log[k]?.sub) k++;
@@ -1593,6 +1946,85 @@ const actions = {
     }
     save({ sync: false }); render();
   },
+  'rir-open': el => { const x = state.active.slots[+el.dataset.i].log[+el.dataset.j]; ui.rirAt = ui.rirAt === x ? null : x; render(); },
+  'rir-set': el => {
+    const i = +el.dataset.i, j = +el.dataset.j, v = +el.dataset.v;
+    const s = state.active.slots[i], x = s.log[j], ex = lib()[s.ex];
+    ui.rirAt = ui.nudge = null;
+    if (x.rir === v) delete x.rir;
+    else {
+      x.rir = v;
+      const [lo, hi] = s.reps, w = +x.w, r = +x.r;
+      // Off plan: compare with the suggested reps, or with the rep range if you picked your own weight.
+      const plan = s.suggest?.weight === w ? s.suggest.reps : Math.max(lo, Math.min(hi, r));
+      const load = x.done && !state.active.deload ? E.nextSetLoad(ex, { w, r, rir: v }, plan, E.rirTarget(currentWeek(state.active.programId)), !!state.pain?.[s.ex]) : null;
+      if (load) ui.nudge = { x, w: load, up: load > w };
+    }
+    save({ sync: false }); render();
+  },
+  nudge: el => {
+    const i = +el.dataset.i, j = +el.dataset.j, w = ui.nudge.w;
+    state.active.slots[i].log.forEach((x, k) => { if (k > j && !x.done && !x.warm && !x.sub) x.w = w; });
+    ui.nudge = null;
+    save({ sync: false }); render(); toast(`Next sets: ${fmtW(w)} ${unit()}.`);
+  },
+  sore: el => {
+    const m = { ...soreMap() }, k = el.dataset.m;
+    if (m[k] === el.dataset.v) delete m[k]; else m[k] = el.dataset.v;
+    state.sore = { date: todayISO(), m };
+    save(); render();
+  },
+  felt: el => {
+    const { m, k, v } = el.dataset, fb = ui.sheet.fb;
+    fb[m] = { ...fb[m], [k]: fb[m]?.[k] === v ? undefined : v };
+    renderSheet();
+  },
+  'show-pain': () => { ui.sheet.showPain = true; renderSheet(); },
+  pain: el => { const id = el.dataset.ex, sh = ui.sheet; sh.pain = sh.pain.includes(id) ? sh.pain.filter(x => x !== id) : [...sh.pain, id]; renderSheet(); },
+  'adj-reset': el => { delete state.volAdj[adjKey(program().id, el.dataset.id)]; ui.preview = null; save(); render(); toast('Back to the program\'s sets.'); },
+  priority: el => { const m = el.dataset.m, p = priority(); state.settings.priority = p.includes(m) ? p.filter(x => x !== m) : [...p, m]; save(); render(); },
+  // notes
+  'ex-note': el => openSheet({ type: 'ex-note', ex: el.dataset.ex, text: exNote(el.dataset.ex) }),
+  'exnote-save': () => { const { ex, text } = ui.sheet; state.exNotes = { ...state.exNotes, [ex]: { text: text.trim(), at: Date.now() } }; save(); closeSheet(); render(); },
+  // plates
+  plates: el => {
+    const ex = lib()[el.dataset.ex], i = el.dataset.i != null ? +el.dataset.i : null;
+    const s = i != null ? state.active?.slots[i] : null;
+    const j = s ? s.log.findIndex(x => !x.done && !x.sub && !x.warm) : -1;
+    const w = s ? (j >= 0 ? s.log[j].w : workSets(s.log).pop()?.w) || s.suggest?.weight : '';
+    openSheet({ type: 'plates', ex: ex.id, i: j >= 0 ? i : null, j, w: w || '', ...plateSetup(ex) });
+  },
+  'plate-sides': el => { const sh = ui.sheet; sh.sides = +el.dataset.v; rememberPlates(sh); renderSheet(); },
+  'plate-size': el => { const p = +el.dataset.p, on = plateSizes(); savePlates({ [unit()]: on.includes(p) ? on.filter(x => x !== p) : [...on, p].sort((a, b) => b - a) }); renderSheet(); },
+  'plate-use': el => { const sh = ui.sheet, w = +el.dataset.w; applyWeight(sh.i, sh.j, w); closeSheet(); render(); toast(`${fmtW(w)} ${unit()} set.`); },
+  // past workouts
+  'open-session': el => {
+    const s = state.sessions.find(x => x.id === el.dataset.id);
+    ui.draft = structuredClone(s);
+    ui.draft.deload = E.isDeloadSession(s);
+    ui.draft.slots.forEach(sl => { sl.log = sl.log.filter(x => x.done); });
+    ui.draftDirty = false;
+    openSheet({ type: 'session' });
+  },
+  's-add-set': el => { const log = ui.draft.slots[+el.dataset.i].log; log.push({ w: workSets(log).pop()?.w ?? null, r: null, done: true }); ui.draftDirty = true; renderSheet(); },
+  's-del-set': el => { ui.draft.slots[+el.dataset.i].log.splice(+el.dataset.j, 1); ui.draftDirty = true; renderSheet(); },
+  's-del-ex': el => { ui.draft.slots.splice(+el.dataset.i, 1); ui.draftDirty = true; renderSheet(); },
+  'session-save': () => { saveSession(); closeSheet(); render(); toast('Workout updated.'); },
+  'more-sessions': () => { ui.sessShown += 40; render(); },
+  // weekly sets and body
+  'vol-week': el => { ui.volWeek = Math.max(0, ui.volWeek + +el.dataset.d); render(); },
+  'vol-muscle': el => { ui.volMuscle = ui.volMuscle === el.dataset.m ? null : el.dataset.m; render(); },
+  'body-key': el => { ui.bodyKey = el.dataset.v; render(); },
+  'body-save': () => {
+    const val = f => num(document.querySelector(`[data-field="${f}"]`)?.value);
+    const date = document.querySelector('[data-field="body-date"]')?.value || todayISO();
+    const w = val('body-w'), waist = val('body-waist');
+    if (w == null && waist == null) return toast('Enter a weight or waist first.');
+    const old = state.body?.[date] || {};
+    state.body = { ...state.body, [date]: { w: w ?? old.w ?? null, waist: waist ?? old.waist ?? null, at: Date.now() } };
+    save(); render(); toast('Saved.');
+  },
+  'body-del': el => { if (!confirm(`Delete the entry for ${fmtDate(el.dataset.d)}?`)) return; state.body = { ...state.body, [el.dataset.d]: { at: Date.now() } }; save(); render(); },
   'set-tech': el => openSheet({ type: 'set-tech', i: +el.dataset.i, j: +el.dataset.j }),
   'pick-tech': el => {
     const { i, j } = ui.sheet;
@@ -1750,15 +2182,15 @@ const actions = {
   },
   'dropbox-clear': () => { if (confirm('Disconnect Dropbox on this device? Files already in Dropbox stay there.')) { clearDropbox(); render(); } },
   // progress
-  pt: el => { $('#chart-tip').textContent = el.dataset.label; },
-  'del-session': el => { if (confirm('Delete this workout from history?')) { state.sessions = state.sessions.filter(s => s.id !== el.dataset.id); state.deleted.push(el.dataset.id); save(); render(); } },
+  pt: el => { el.closest('svg').nextElementSibling.textContent = el.dataset.label; },
+  'del-session': el => { if (confirm('Delete this workout from history?')) { state.sessions = state.sessions.filter(s => s.id !== el.dataset.id); state.deleted.push(el.dataset.id); ui.draft = null; ui.draftDirty = false; ui.preview = null; if (ui.sheet) closeSheet(); save(); render(); } },
   // settings
   'profile-new': () => { const n = prompt('Profile name (e.g. Home, Hotel)'); if (!n) return; const id = uid(); state.profiles[id] = { name: n, equip: ['dumbbell', 'bench', 'incline_bench'] }; state.settings.activeProfile = id; save(); render(); },
   'profile-del': () => { const id = state.settings.activeProfile; if (confirm(`Delete profile “${state.profiles[id].name}”?`)) { delete state.profiles[id]; state.settings.activeProfile = Object.keys(state.profiles)[0]; save(); render(); } },
   'equip-all': () => { profile().equip = Object.keys(EQUIPMENT); ui.preview = null; save(); render(); },
   'equip-none': () => { profile().equip = []; ui.preview = null; save(); render(); },
   restday: el => { const d = +el.dataset.d, r = state.settings.restDays; state.settings.restDays = r.includes(d) ? r.filter(x => x !== d) : [...r, d]; save(); render(); },
-  'new-block': () => { if (confirm('Start a new 5-week block at week 1?')) { state.settings.mesoStart = programSessions(state.settings.activeProgram).length; state.settings.blockBump = (state.settings.blockBump || 0) + 1; ui.preview = null; save(); render(); } },
+  'new-block': () => { if (confirm('Start a new 5-week block at week 1?')) { state.settings.blockBump = blockIndex() + 1; state.settings.mesoStart = programSessions(state.settings.activeProgram).length; ui.preview = null; save(); render(); } },
   unit: el => { state.settings.unit = el.dataset.u; save(); render(); },
   sync: async () => { try { await syncNow(); ui.preview = null; render(); toast('Synced.'); } catch (e) { render(); } },
   'gist-clear': () => { if (confirm('Remove the token from this device? Your Gist is not deleted.')) { localStorage.removeItem('liftapp.gist'); render(); } },
@@ -1807,6 +2239,17 @@ document.addEventListener('input', e => {
     const p = parseFloat(el.value), out = document.getElementById('pct-out');
     if (out) out.textContent = p ? `${fmtW(roundLoad(liftStats(ui.sheet.ex).e1rm * p / 100))} ${unit()}` : '—';
   }
+  else if (f === 'wnote') { state.active.note = el.value; save({ sync: false }); }
+  else if (f === 'exnote') ui.sheet.text = el.value;
+  else if (f === 'plate-w' || f === 'plate-base') {
+    const sh = ui.sheet;
+    sh[f === 'plate-w' ? 'w' : 'base'] = el.value;
+    if (f === 'plate-base') rememberPlates(sh);
+    const out = document.getElementById('plate-out');
+    if (out) out.innerHTML = plateOut(sh);
+  }
+  else if (f === 'sw' || f === 'sr' || f === 'srir') { ui.draft.slots[i].log[+el.dataset.j][{ sw: 'w', sr: 'r', srir: 'rir' }[f]] = el.value; ui.draftDirty = true; }
+  else if (f === 's-name' || f === 's-min' || f === 's-note' || f === 's-date') { ui.draft[{ 's-name': 'name', 's-min': 'minutes', 's-note': 'note', 's-date': 'date' }[f]] = el.value; ui.draftDirty = true; }
   else if (f === 'dropbox-key') setDropbox({ appKey: el.value.trim() });
   else if (f === 'push-url') setPush({ url: el.value.trim() });
 });
@@ -1819,6 +2262,12 @@ document.addEventListener('change', e => {
     const eq = profile().equip, id = el.dataset.id;
     profile().equip = el.checked ? [...new Set([...eq, id])] : eq.filter(x => x !== id);
     ui.preview = null; save();
+  } else if (f === 'logRir' || f === 'checkin') { state.settings[f] = el.checked; ui.preview = null; save(); render(); }
+  else if (f === 's-deload') { ui.draft.deload = el.checked; ui.draftDirty = true; }
+  else if (f === 'body-date') {
+    const v = state.body?.[el.value] || {};
+    document.querySelector('[data-field="body-w"]').value = v.w ?? '';
+    document.querySelector('[data-field="body-waist"]').value = v.waist ?? '';
   } else if (f === 'rotate') { state.settings.rotate = el.checked; ui.preview = null; save(); render(); }
   else if (f === 'program-select') { state.settings.activeProgram = el.value; ui.editDay = null; ui.preview = null; save(); render(); }
   else if (f === 'cycle-select') { state.cycleIdx = state.cycleIdx || {}; state.cycleIdx[program().id] = +el.value; ui.preview = null; save(); render(); }
@@ -1903,9 +2352,10 @@ document.addEventListener('focusin', e => {
 });
 
 // Tapping a weight or reps box selects its number, so typing replaces it (135 → 145, not 14535).
+const NUM_BOXES = ['w', 'r', 'sw', 'sr', 'srir', 'plate-w', 'plate-base', 'body-w', 'body-waist'].map(f => `input[data-field="${f}"]`).join(',');
 document.addEventListener('focusin', e => {
   const el = e.target;
-  if (!el.matches?.('input[data-field="w"], input[data-field="r"]') || !el.value) return;
+  if (!el.matches?.(NUM_BOXES) || !el.value) return;
   const sel = () => { try { el.setSelectionRange(0, el.value.length); } catch {} };
   sel();
   setTimeout(sel, 0); // iOS places the caret after focus; select again once it has
@@ -1913,10 +2363,10 @@ document.addEventListener('focusin', e => {
 // iOS can drop the selection on the tap's mouseup; keep it for that first tap.
 document.addEventListener('mouseup', e => {
   const el = e.target;
-  if (el.matches?.('input[data-field="w"], input[data-field="r"]') && el.dataset.justFocused) e.preventDefault();
+  if (el.matches?.(NUM_BOXES) && el.dataset.justFocused) e.preventDefault();
   if (el.dataset) delete el.dataset.justFocused;
 }, true);
-document.addEventListener('focusin', e => { if (e.target.matches?.('input[data-field="w"], input[data-field="r"]')) e.target.dataset.justFocused = '1'; }, true);
+document.addEventListener('focusin', e => { if (e.target.matches?.(NUM_BOXES)) e.target.dataset.justFocused = '1'; }, true);
 
 // New equipment types: add them once to the Commercial Gym profile so the new exercises show up.
 function addNewEquipment() {
@@ -1946,14 +2396,27 @@ function useHipThrustMachine() {
   save();
 }
 
+// One-time: blocks used to be counted from the first workout ever, even after "Start a new block", so
+// accessories could rotate mid-block. Keep the current block number and count from the block's start.
+function fixBlockCount() {
+  const st = state.settings;
+  if (st.blockFix) return;
+  const p = program(), per = (E.trainingDays(p).length || 1) * E.MESO.length, n = programSessions(p.id).length;
+  if (st.mesoStart) st.blockBump = (st.blockBump || 0) + Math.floor(n / per) - Math.floor(Math.max(0, n - st.mesoStart) / per);
+  st.blockFix = true;
+  if (!st.priority) st.priority = ['chest', 'biceps', 'triceps', 'forearms', 'abs'];
+  save();
+}
+
 // ================= boot =================
 addNewEquipment();
 useHipThrustMachine();
+fixBlockCount();
 upgradeDefaultProgram();
 migrateCalendar();
 render({ keepScroll: false });
 if (state.active) keepAwake(true);
-if (gist().token || dropbox().refresh) syncNow().then(() => { useHipThrustMachine(); upgradeDefaultProgram(); migrateCalendar(); ui.preview = null; render(); }).catch(() => {});
+if (gist().token || dropbox().refresh) syncNow().then(() => { useHipThrustMachine(); fixBlockCount(); upgradeDefaultProgram(); migrateCalendar(); ui.preview = null; render(); }).catch(() => {});
 // Updates: check for a new version each time the app comes to the front, and reload once
 // when it takes over, so a new version applies on the next open instead of the one after.
 if ('serviceWorker' in navigator) {
