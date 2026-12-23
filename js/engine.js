@@ -385,8 +385,9 @@ export function suggest(ex, slot, history, week, { hold = false, unit = 'lb' } =
   const lastText = `Last: ${topW ? `${+topW.toFixed(2)} × ` : ''}${top.map(s => s.r).join('/')}.`;
 
   if (week?.deload) {
-    const rule = week.custom ? 'easy reps, no intensity techniques' : 'half the sets, easy reps';
-    return { sets, weight: topW ? roundTo(topW * 0.9, inc || 1) : null, reps: lo, note: topW ? `Deload: ${rule}, about 90% of ${w(topW)}.` : `Deload: ${rule}.` };
+    const load = topW ? roundTo(topW * 0.9, inc || 1) : null;
+    const plan = `Deload: ${sets} easy set${sets > 1 ? 's' : ''} of ${lo}${u === 'reps' ? '' : ' ' + u}`;
+    return { sets, weight: load, reps: lo, note: topW ? `${plan} at ${w(load)}. Last hard week was ${w(topW)}.` : `${plan}.` };
   }
 
   // Effort: this week's target, and what each set last time had left.

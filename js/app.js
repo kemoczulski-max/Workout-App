@@ -4,7 +4,7 @@ import { DEFAULT_PROGRAM } from './programs.js';
 import { state, save, uid, todayISO, gist, setGist, syncNow, onSync, syncStatus, replaceState, resetAll, dropbox, setDropbox, clearDropbox, connectDropbox, finishDropboxCode, saveToDropbox } from './store.js';
 
 // Which version is running, shown in Setup. Bump together with CACHE in sw.js on every release.
-const appVersion = 'v39';
+const appVersion = 'v40';
 
 // ================= helpers =================
 const $ = sel => document.querySelector(sel);
@@ -91,7 +91,7 @@ function currentWeek(pid) {
   const n = programSessions(pid).length - (state.settings.mesoStart || 0);
   return E.mesoWeek(Math.max(0, n), E.trainingDays(p).length || 1);
 }
-const effortText = week => week.effort || `RIR ${week.rir}`;
+const effortText = week => week.effort || (week.deload ? 'easy' : `RIR ${week.rir}`);
 // Which training block the program is in, counted from where the current one began.
 function blockIndex(pid = state.settings.activeProgram) {
   const p = program(pid);
@@ -544,6 +544,37 @@ function slotExtras(s) {
 const setWord = n => `${n > 0 ? '+' : '−'}${Math.abs(n)} set${Math.abs(n) > 1 ? 's' : ''}`;
 const adjText = s => (s.adj ? `<div class="subbed">${setWord(s.adj)} from your check-ins</div>` : '') + (s.soreAdj ? `<div class="subbed">${setWord(s.soreAdj)} today: still sore</div>` : '');
 
+// ---------- deload week ----------
+// The list as it will be done in a deload: the sets, reps and weights the workout will start with.
+const deloadList = (slots, week) => slots.map(s => {
+  const ex = lib()[s.ex];
+  if (!ex) return s;
+  const g = E.suggest(ex, s, history(s.ex), week, { unit: unit() });
+  return { ...s, sets: g.sets, reps: [s.reps[0], s.reps[0]], load: g.weight };
+});
+function deloadSteps(week) {
+  const li = (k, v) => `<li><b>${k}</b> ${v}</li>`;
+  return `<ul class="steps">
+    ${week.custom ? li('Sets:', 'do the sets listed. Your program sets the deload amount.') : li('Sets:', 'half your usual. The list already shows the right number.')}
+    ${li('Weight:', 'about 90% of your last hard week. The app fills it in.')}
+    ${li('Reps:', 'stop at the number shown, with at least 4 left in the tank.')}
+    ${li('Skip:', 'drop sets, myo-reps, partials, sets to failure and extra sets.')}
+    ${li('If it feels easy:', 'good. Leave the weight and reps alone.')}
+    ${li('If a joint hurts:', 'swap the exercise or leave it out.')}
+  </ul>`;
+}
+function deloadCard(p, week, slots) {
+  const per = E.trainingDays(p).length || 1;
+  const at = week.custom ? '' : `Workout ${(Math.max(0, programSessions(p.id).length - (state.settings.mesoStart || 0)) % per) + 1} of ${per}`;
+  const after = !week.custom ? 'Then a new block starts at 3 RIR, using the weights from your last hard week. The light weights this week won’t lower them.' : 'The light weights this week won’t lower your later weights.';
+  return `<section class="card deload">
+    <div class="card-head"><h2>Deload week: take it easy</h2><span class="muted small">${at}</span></div>
+    <p>An easy week on purpose, so you recover before the next hard one. About ${E.estimateMinutes(slots, lib())} min today.</p>
+    ${deloadSteps(week)}
+    <p class="muted small">${after}</p>
+  </section>`;
+}
+
 // Editable slot list used by Today preview, Build and Program editor.
 function slotList(slots, where, { editable = true } = {}) {
   const L = lib();
@@ -568,7 +599,7 @@ function slotList(slots, where, { editable = true } = {}) {
             <option value="">None</option>
             ${Object.entries(E.TECHNIQUES).map(([k, T]) => `<option value="${k}" ${s.intensity?.t === k ? 'selected' : ''}>${esc(T.label)}${ALL_SETS_TECH.has(k) ? ' (all sets)' : ' (last set)'}</option>`).join('')}
           </select></label>`
-          : `<span>${s.sets} × ${E.fmtRange(s.reps)} ${esc(u)}</span><span>${restText(s)}</span>`}
+          : `<span>${s.sets} × ${E.fmtRange(s.reps)} ${esc(u)}</span>${s.load ? `<span>${fmtW(s.load)} ${unit()}</span>` : ''}<span>${restText(s)}</span>`}
         </div>
         <div class="slot-tags">${esc(PATTERNS[ex.pattern] || ex.pattern)} · ${Object.entries(ex.muscles).filter(([, w]) => w >= 1).map(([m]) => MUSCLES[m]).join(', ')}</div>
         ${slotExtras(s)}
@@ -648,7 +679,7 @@ function viewToday() {
   if (!E.isRestDay(day) && (!ui.preview || ui.preview.dayId !== day.id || ui.preview.profile !== state.settings.activeProfile || ui.preview.programId !== p.id || ui.preview.cycle !== week.idx)) {
     ui.preview = { dayId: day.id, programId: p.id, profile: state.settings.activeProfile, cycle: week.idx, slots: E.resolveSlots(daySlots(day, week), L, ctx()) };
   }
-  const shown = E.isRestDay(day) ? null : withSore(ui.preview.slots, week);
+  const shown = E.isRestDay(day) ? null : week.deload ? deloadList(ui.preview.slots, week) : withSore(ui.preview.slots, week);
   const r = shown && E.rateSession(shown, L, focusMuscles(day));
   const subs = r ? ui.preview.slots.filter(s => s.subbedFrom).length : 0;
   const pos = hasRestDays(p) || p.cycles?.length ? `Day ${dayIdx + 1} of ${p.days.length}` : '';
@@ -678,10 +709,10 @@ function viewToday() {
     </div>
     ${programRest ? '<p class="muted small">Rest days pass on their own: tomorrow moves to the next day unless you train today.</p>' : ''}</div>` : `
   ${subs ? `<div class="banner">↺ ${subs} exercise${subs > 1 ? 's' : ''} auto-substituted for ${esc(profile().name)}</div>` : ''}
-  ${ratingCard(r)}
+  ${week.deload ? deloadCard(p, week, shown) : ratingCard(r)}
   ${doneToday.length ? '' : soreCard(ui.preview.slots, week)}
   <section class="card">
-    <div class="card-head"><h2>Exercises</h2><span class="muted">${shown.reduce((a, s) => a + (week.deload && !week.custom ? Math.ceil(s.sets / 2) : s.sets), 0)} sets · ${esc(effortText(week))}</span></div>
+    <div class="card-head"><h2>Exercises</h2><span class="muted">${shown.reduce((a, s) => a + s.sets, 0)} sets · ${esc(effortText(week))}</span></div>
     ${slotList(shown, 'preview', { editable: false })}
   </section>
   <button class="btn primary block big" data-act="start">Start workout</button>
@@ -718,7 +749,7 @@ function viewActive() {
       <div class="ex-head">
         <div>
           <div class="slot-title">${groupTag(s)}<span class="chip ${gradeClass(er.grade)}">${er.grade}</span> <b>${esc(ex.name)}</b></div>
-          <div class="muted">${E.fmtRange(s.reps)} ${esc(u)} · <button class="rest-btn" data-act="rest-edit" data-i="${i}" aria-label="Change rest time">⏱ ${restText(s)}</button> · ${esc(effortText(week))}</div>
+          <div class="muted">${week.deload ? s.reps[0] : E.fmtRange(s.reps)} ${esc(u)} · <button class="rest-btn" data-act="rest-edit" data-i="${i}" aria-label="Change rest time">⏱ ${restText(s)}</button> · ${esc(effortText(week))}</div>
           ${slotExtras(s)}
           ${s.subbedFrom ? `<div class="subbed">↺ Swapped from ${esc(L[s.subbedFrom]?.name || s.subbedFrom)}</div>` : ''}${adjText(s)}
         </div>
@@ -767,8 +798,8 @@ function viewActive() {
     <div class="head-meta"><span class="pill ${week.deload ? 'pill-warn' : ''}">${esc(week.label)}</span><span class="pill">${esc(state.profiles[a.profile]?.name || '')}</span></div>
     <div class="progress"><i style="width:${totalSets ? (doneSets / totalSets) * 100 : 0}%"></i></div>
   </header>
-  <button class="btn block ghost sm" data-act="toggle-rating">${ui.showRating ? 'Hide' : 'Show'} rating · ${r.grade} (${r.overall})</button>
-  ${ui.showRating ? ratingCard(r, { compact: true }) : ''}
+  ${week.deload ? `<details class="card deload"><summary>Deload week: how to do it</summary>${deloadSteps(week)}</details>` : `<button class="btn block ghost sm" data-act="toggle-rating">${ui.showRating ? 'Hide' : 'Show'} rating · ${r.grade} (${r.overall})</button>
+  ${ui.showRating ? ratingCard(r, { compact: true }) : ''}`}
   ${cards}
   <button class="btn block ghost" data-act="add-ex" data-where="active">+ Add exercise</button>
   <label class="field">Workout notes <textarea class="full" rows="2" data-field="wnote" placeholder="Sleep, energy, anything worth remembering">${esc(a.note || '')}</textarea></label>
@@ -1012,7 +1043,7 @@ function viewProgress() {
     <div class="card-head"><h2>Recent workouts</h2><span class="muted small">Tap to open or edit</span></div>
     ${state.sessions.slice().reverse().slice(0, ui.sessShown).map(s => `
       <button class="sess-row" data-act="open-session" data-id="${s.id}">
-        <span class="grade sm ${gradeClass(s.rating?.grade || 'D')}">${s.rating?.grade || '–'}</span>
+        ${E.isDeloadSession(s) ? '<span class="grade sm dl" aria-label="Deload">DL</span>' : `<span class="grade sm ${gradeClass(s.rating?.grade || 'D')}">${s.rating?.grade || '–'}</span>`}
         <span class="day-name"><b>${esc(s.name)}</b><span class="muted">${esc(fmtDate(s.date))} · ${s.minutes ?? '?'} min · ${s.slots.reduce((n, sl) => n + doneWork(sl), 0)} sets${E.isDeloadSession(s) ? ' · deload' : ''}</span>${s.note ? `<span class="muted sess-note">✎ ${esc(s.note)}</span>` : ''}</span>
         <span class="chev">›</span>
       </button>`).join('') || '<p class="muted">No workouts yet.</p>'}
@@ -1242,8 +1273,10 @@ function sheetHTML() {
       <button class="btn block ghost" data-act="close">Back to workout</button>`;
   } else if (sh.type === 'finish') {
     const r = sh.rating;
-    body = `<h2>Workout complete</h2>
-      <div class="rating-head"><div class="grade ${gradeClass(r.grade)}">${r.grade}</div><div><div class="score">${r.overall}<small>/100</small></div><div class="muted">${sh.sets} sets · ${sh.minutes} min${sh.prs.length ? ' · ' + sh.prs.length + ' PR' + (sh.prs.length > 1 ? 's' : '') : ''}</div></div></div>
+    body = sh.deload ? `<h2>Deload workout done</h2>
+      <p class="muted">${sh.sets} sets · ${sh.minutes} min. Deloads aren't graded: light is the goal.</p>` : `<h2>Workout complete</h2>
+      <div class="rating-head"><div class="grade ${gradeClass(r.grade)}">${r.grade}</div><div><div class="score">${r.overall}<small>/100</small></div><div class="muted">${sh.sets} sets · ${sh.minutes} min${sh.prs.length ? ' · ' + sh.prs.length + ' PR' + (sh.prs.length > 1 ? 's' : '') : ''}</div></div></div>`;
+    body += `
       ${sh.prs.length ? `<ul class="notes">${sh.prs.map(p => `<li>New best: ${esc(p)}</li>`).join('')}</ul>` : ''}
       ${sh.ask.length ? `<div class="checkin">
         <h3>How did it feel?</h3>
@@ -1575,7 +1608,7 @@ function finishWorkout() {
   // Ask about the muscles this workout trained directly, priority ones first. Not on deloads: sets are fixed there.
   const worked = E.directMuscles(session.slots, L, doneWork).filter(([, n]) => n >= 2).map(([m]) => ({ m }));
   const ask = checkinOn() && session.programId && !session.deload ? priorityFirst(worked).slice(0, 4).map(x => x.m) : [];
-  openSheet({ type: 'finish', id: session.id, rating, minutes, sets: done.reduce((n, s) => n + doneWork(s), 0), prs, ask, fb: {}, pain: [], sore: a.sore || {}, exs: [...new Set(done.map(s => s.ex))] });
+  openSheet({ type: 'finish', id: session.id, deload: session.deload, rating, minutes, sets: done.reduce((n, s) => n + doneWork(s), 0), prs, ask, fb: {}, pain: [], sore: a.sore || {}, exs: [...new Set(done.map(s => s.ex))] });
 }
 
 // Results for the swap / add sheet. Rendered on its own so typing in the search box only
@@ -1923,7 +1956,7 @@ const actions = {
       x.done = true;
       ui.rirAt = ui.nudge = null;
       if (!x.sub && !x.warm && x.rir == null && rirOn(lib()[s.ex])) {
-        if (TO_FAILURE.has(x.t)) x.rir = 0; else ui.rirAt = x;
+        if (TO_FAILURE.has(x.t)) x.rir = 0; else if (!state.active.deload) ui.rirAt = x; // no RIR question on deloads
       }
       if (!x.sub && E.techOf(x.t)?.sub) addTechRows(s, j);
       const isLast = j === s.log.length - 1 && +el.dataset.i === state.active.slots.length - 1;

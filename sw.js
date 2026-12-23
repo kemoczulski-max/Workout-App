@@ -1,5 +1,5 @@
 // Offline support: cache the app shell, serve it network-first so updates land on next open.
-const CACHE = 'lift-v39';
+const CACHE = 'lift-v40';
 const SHELL = [
   './', './index.html', './css/app.css', './manifest.webmanifest',
   './js/app.js', './js/engine.js', './js/exercises.js', './js/programs.js', './js/store.js',

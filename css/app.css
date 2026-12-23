@@ -435,3 +435,12 @@ input[type="date"] { min-width: 0; -webkit-appearance: none; appearance: none; m
 .plate-row span:first-child { color: var(--muted); }
 #plate-out .banner { margin-top: 10px; }
 #plate-out .btn.primary { margin-top: 10px; }
+
+/* Deload week instructions */
+.deload { border-color: rgba(240, 180, 76, 0.45); }
+.deload summary { cursor: pointer; font-weight: 700; }
+.deload p { margin: 0 0 10px; }
+.steps { margin: 10px 0; padding: 0; list-style: none; }
+.steps li { padding: 8px 0; border-top: 1px solid var(--line); font-size: 15px; line-height: 1.4; color: var(--ink-2); }
+.steps b { color: var(--ink); }
+.grade.dl { background: var(--surface-2); color: var(--warn); }
