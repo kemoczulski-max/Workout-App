@@ -21,13 +21,13 @@
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); max-width: 100%; overflow-x: hidden; }
-html { touch-action: pan-y; }
+html { touch-action: pan-y pinch-zoom; }
 body {
   font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
   overscroll-behavior: none;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
 }
 body.sheet-open { overflow: hidden; }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -444,3 +444,6 @@ input[type="date"] { min-width: 0; -webkit-appearance: none; appearance: none; m
 .steps li { padding: 8px 0; border-top: 1px solid var(--line); font-size: 15px; line-height: 1.4; color: var(--ink-2); }
 .steps b { color: var(--ink); }
 .grade.dl { background: var(--surface-2); color: var(--warn); }
+
+/* iOS zooms the page when a field with text under 16px is focused. */
+input, select, textarea { font-size: max(16px, 1em) !important; }
