@@ -3,7 +3,7 @@
 A workout app for iPhone that you add to your Home Screen. It runs entirely in the browser, is hosted on GitHub Pages, and syncs to a private GitHub Gist.
 
 ## Features
-- **Today:** pulls the next day in your program rotation, adjusts it to your equipment profile, and rates it.
+- **Today:** pulls the next day in your program rotation, adjusts it to your equipment profile, and rates it. To move your place in the rotation, pick a day and tap **Jump to … and continue from here**.
 - **Ratings:** each workout gets a 0–100 score and a letter grade built from three parts: muscle coverage (effective sets per target muscle), lengthened-position bias, and stimulus-to-fatigue ratio. Each exercise also gets its own grade. The Program tab rates your weekly sets per muscle against a target range.
 - **Substitution:** exercises that need equipment you don't have are swapped automatically for the closest match by muscle and movement pattern. Tap **Taken** when a machine is busy to swap it on the spot.
 - **Build:** pick a focus or specific muscles plus a time cap, and the app generates a workout from your equipment.

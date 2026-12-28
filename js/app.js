@@ -716,6 +716,8 @@ function viewToday() {
     ${slotList(shown, 'preview', { editable: false })}
   </section>
   <button class="btn primary block big" data-act="start">Start workout</button>
+  ${dayIdx !== rot ? `<button class="btn block" data-act="set-next" data-i="${dayIdx}">Jump to ${esc(day.name)} and continue from here</button>
+  <p class="muted small">Makes this your next workout without logging anything.</p>` : ''}
   ${!doneToday.length && ui.previewDay == null ? '<button class="btn block ghost" data-act="rest-today">Make today a rest day</button>' : ''}`}
   <section class="card">
     <div class="card-head"><h2>Pick a different day</h2></div>
@@ -2175,7 +2177,7 @@ const actions = {
     const p = program();
     state.rotation[p.id] = +el.dataset.i;
     markReached(p.id, isoShift(todayISO(), -1));
-    ui.preview = null; save(); toast('Set as next workout.'); render();
+    ui.preview = null; ui.previewDay = null; save(); toast('Set as next workout.'); render();
   },
   'prog-new': () => { const name = prompt('Program name'); if (!name) return; const id = uid(); state.programs[id] = { id, name, days: [{ id: uid(), name: 'Day 1', focus: 'full', slots: [] }] }; state.rotation[id] = 0; state.settings.activeProgram = id; ui.editDay = 0; save(); render(); },
   'prog-dup': () => { const p = structuredClone(program()); p.id = uid(); p.name += ' (copy)'; state.programs[p.id] = p; state.rotation[p.id] = 0; state.settings.activeProgram = p.id; save(); render(); },
